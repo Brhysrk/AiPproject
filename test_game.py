@@ -1,7 +1,7 @@
 import chess
 import pytest
 
-from game import apply_move, claim_draw
+from game import apply_move, claim_draw, play_turn, run_game
 
 
 def test_apply_legal_move():
@@ -55,3 +55,50 @@ def test_claim_repetition():
 def test_reject_draw_claim():
     with pytest.raises(ValueError, match="Нет оснований"):
         claim_draw(chess.Board())
+
+
+def test_retry_player_move():
+    board = chess.Board()
+    inputs = iter(["draw", "e2e5", "e2e4"])
+    errors = []
+
+    def player(position):
+        value = next(inputs)
+        if value == "draw":
+            return value
+        return chess.Move.from_uci(value)
+
+    assert play_turn(board, player, None, 2, errors.append) is None
+    assert errors == ["Нет оснований для ничьей", "Недопустимый ход: e2e5"]
+    assert board.move_stack == [chess.Move.from_uci("e2e4")]
+
+
+def test_game_stops_after_player_mate():
+    board = chess.Board()
+    for move in ["e4", "e5", "Bc4", "Nc6"]:
+        board.push_san(move)
+    moves = iter(["Qh5", "Qxf7#"])
+
+    def player(position):
+        return position.parse_san(next(moves))
+
+    def computer(position, depth):
+        assert depth == 2
+        return position.parse_san("Nf6")
+
+    result = run_game(board, player, computer, 2)
+    assert result.winner == chess.WHITE
+    assert board.is_checkmate()
+    assert run_game(board, None, None, 2) == result
+
+
+def test_game_stops_on_draw_claim():
+    board = chess.Board()
+    for move in ["Nf3", "Nf6", "Ng1", "Ng8"] * 2:
+        board.push_san(move)
+
+    def player(position):
+        return "draw"
+
+    result = run_game(board, player, None, 2)
+    assert result.termination == chess.Termination.THREEFOLD_REPETITION
