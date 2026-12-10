@@ -1,6 +1,9 @@
-import chess
+from io import StringIO
 
-from cli import format_turn, render_board
+import chess
+import pytest
+
+from cli import format_turn, get_player_move, parse_move_input, render_board
 
 
 def test_render_starting_board():
@@ -58,3 +61,53 @@ def test_format_turn_in_check():
     board = chess.Board("k7/8/8/8/8/8/4r3/4K3 w - - 0 12")
 
     assert format_turn(board) == "Ход 12. Очередь: белые. Шах."
+
+
+@pytest.mark.parametrize(
+    ("text", "uci"),
+    [("e2e4", "e2e4"), (" \tE7E8Q  ", "e7e8q")],
+)
+def test_parse_move_input(text, uci):
+    assert parse_move_input(text) == chess.Move.from_uci(uci)
+
+
+def test_parse_draw_command():
+    assert parse_move_input("  DRAW ") == "draw"
+
+
+@pytest.mark.parametrize("text", ["", " \t "])
+def test_reject_empty_input(text):
+    with pytest.raises(ValueError, match="Введите ход или команду draw"):
+        parse_move_input(text)
+
+
+@pytest.mark.parametrize("text", ["e2e9", "e2 e4"])
+def test_reject_invalid_move_format(text):
+    with pytest.raises(ValueError, match="Неверный формат хода"):
+        parse_move_input(text)
+
+
+def test_get_player_move_prints_position_and_reads_move(monkeypatch, capsys):
+    board = chess.Board()
+    monkeypatch.setattr("sys.stdin", StringIO("e2e4\n"))
+
+    assert get_player_move(board) == chess.Move.from_uci("e2e4")
+
+    output = capsys.readouterr().out
+    assert "  a b c d e f g h" in output
+    assert "Ход 1. Очередь: белые. Шаха нет." in output
+    assert "Введите ход" in output
+    assert board.move_stack == []
+
+
+def test_get_player_move_returns_draw_command(monkeypatch):
+    monkeypatch.setattr("sys.stdin", StringIO("draw\n"))
+
+    assert get_player_move(chess.Board()) == "draw"
+
+
+def test_get_player_move_raises_for_invalid_input(monkeypatch):
+    monkeypatch.setattr("sys.stdin", StringIO("e2e9\n"))
+
+    with pytest.raises(ValueError, match="Неверный формат хода"):
+        get_player_move(chess.Board())
