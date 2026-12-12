@@ -3,7 +3,14 @@ from io import StringIO
 import chess
 import pytest
 
-from cli import format_turn, get_player_move, parse_move_input, render_board
+from cli import (
+    format_help,
+    format_legal_moves,
+    format_turn,
+    get_player_move,
+    parse_move_input,
+    render_board,
+)
 
 
 def test_render_starting_board():
@@ -111,3 +118,59 @@ def test_get_player_move_raises_for_invalid_input(monkeypatch):
 
     with pytest.raises(ValueError, match="Неверный формат хода"):
         get_player_move(chess.Board())
+
+
+def test_format_help():
+    help_text = format_help()
+
+    assert "UCI" in help_text
+    assert "e2e4" in help_text
+    assert "e7e8q" in help_text
+    assert "draw" in help_text
+
+
+def test_format_legal_moves_in_starting_position():
+    text = format_legal_moves(chess.Board())
+    moves = text.removeprefix("Допустимые ходы: ").split(", ")
+
+    assert len(moves) == 20
+    assert "e2e4" in moves
+    assert "g1f3" in moves
+    assert "e2e5" not in moves
+
+
+def test_format_legal_moves_filters_by_square():
+    assert format_legal_moves(chess.Board(), " E2 ") == (
+        "Допустимые ходы: e2e3, e2e4"
+    )
+
+
+def test_format_legal_moves_for_blocked_piece():
+    assert format_legal_moves(chess.Board(), "a1") == (
+        "С клетки a1 нет допустимых ходов."
+    )
+
+
+def test_format_legal_moves_in_checkmate():
+    board = chess.Board("7k/6Q1/6K1/8/8/8/8/8 b - - 0 1")
+
+    assert format_legal_moves(board) == "Допустимых ходов нет."
+
+
+@pytest.mark.parametrize("square", ["i9", " "])
+def test_format_legal_moves_rejects_invalid_square(square):
+    with pytest.raises(ValueError, match="Неверное обозначение клетки"):
+        format_legal_moves(chess.Board(), square)
+
+
+def test_format_legal_moves_preserves_board():
+    board = chess.Board()
+    board.push_san("e4")
+    position = board.fen()
+    history = board.move_stack.copy()
+
+    format_legal_moves(board)
+    format_legal_moves(board, "e7")
+
+    assert board.fen() == position
+    assert board.move_stack == history

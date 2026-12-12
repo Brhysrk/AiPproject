@@ -81,3 +81,53 @@ def get_player_move(board: chess.Board) -> chess.Move | str:
     print(format_turn(board))
     text = input("Введите ход (e2e4) или draw для заявления ничьей: ")
     return parse_move_input(text)
+
+
+def format_help() -> str:
+    """Формирует краткую справку по вводу хода.
+
+    Returns:
+        Инструкции по записи хода, превращению пешки и заявлению ничьей.
+    """
+    return (
+        "Введите ход в формате UCI: исходная и конечная клетки подряд, "
+        "например e2e4.\n"
+        "При превращении пешки добавьте букву фигуры: q — ферзь, "
+        "r — ладья, b — слон, n — конь. Например, e7e8q.\n"
+        "Для заявления ничьей введите draw."
+    )
+
+
+def format_legal_moves(board: chess.Board, square: str | None = None) -> str:
+    """Формирует список допустимых ходов в формате UCI.
+
+    Args:
+        board: Доска с текущей позицией и очередью хода.
+        square: Исходная клетка, например "e2", или None для всех ходов.
+
+    Returns:
+        Список ходов либо сообщение об их отсутствии.
+
+    Raises:
+        ValueError: Если указано неверное обозначение клетки.
+    """
+    from_square = None
+    if square is not None:
+        square = square.strip().lower()
+        try:
+            from_square = chess.parse_square(square)
+        except ValueError as error:
+            raise ValueError(
+                "Неверное обозначение клетки. Введите, например, e2."
+            ) from error
+
+    moves = []
+    for move in board.legal_moves:
+        if from_square is None or move.from_square == from_square:
+            moves.append(move.uci())
+
+    if moves:
+        return "Допустимые ходы: " + ", ".join(sorted(moves))
+    if square is not None:
+        return f"С клетки {square} нет допустимых ходов."
+    return "Допустимых ходов нет."
