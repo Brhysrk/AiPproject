@@ -4,16 +4,56 @@ import chess
 import pytest
 
 from cli import (
+    create_board,
     format_help,
     format_last_move,
     format_legal_moves,
     format_result,
     format_turn,
     get_player_move,
+    parse_arguments,
     parse_move_input,
     render_board,
     show_game_result,
 )
+
+
+def test_default_arguments():
+    args = parse_arguments([])
+
+    assert args.depth == 3
+    assert args.fen is None
+    assert create_board(args.fen).fen() == chess.STARTING_FEN
+
+
+def test_custom_arguments():
+    fen = "4k3/4p3/8/8/8/8/4P3/4K3 b - - 0 17"
+    args = parse_arguments(["--depth", "1", "--fen", fen])
+
+    assert args.depth == 1
+    assert create_board(args.fen).fen() == fen
+
+
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [("0", "не менее 1"), ("-2", "не менее 1"), ("1.5", "целым числом")],
+)
+def test_invalid_depth(value, message, capsys):
+    with pytest.raises(SystemExit) as error:
+        parse_arguments(["--depth", value])
+
+    assert error.value.code == 2
+    assert message in capsys.readouterr().err
+
+
+def test_invalid_fen_format():
+    with pytest.raises(ValueError, match="Неверный формат FEN"):
+        create_board("invalid fen")
+
+
+def test_invalid_board_position():
+    with pytest.raises(ValueError, match="Недопустимая шахматная позиция"):
+        create_board("8/8/8/8/8/8/8/8 w - - 0 1")
 
 
 def test_render_starting_board():

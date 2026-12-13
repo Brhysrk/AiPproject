@@ -1,4 +1,78 @@
+import argparse
+
 import chess
+
+
+def parse_depth(value: str) -> int:
+    """Проверяет глубину поиска, переданную в командной строке.
+
+    Args:
+        value: Текстовое значение параметра --depth.
+
+    Returns:
+        Глубина поиска в полуходах.
+
+    Raises:
+        argparse.ArgumentTypeError: Если глубина не целая или меньше 1.
+    """
+    try:
+        depth = int(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(
+            "Глубина поиска должна быть целым числом."
+        ) from error
+    if depth < 1:
+        raise argparse.ArgumentTypeError(
+            "Глубина поиска должна быть не менее 1."
+        )
+    return depth
+
+
+def parse_arguments(args: list[str] | None = None) -> argparse.Namespace:
+    """Разбирает параметры запуска шахматной программы.
+
+    Args:
+        args: Список аргументов без имени программы или None для чтения
+            аргументов командной строки.
+
+    Returns:
+        Параметры depth (глубина поиска) и fen (строка позиции или None).
+
+    Raises:
+        SystemExit: При запросе справки или ошибке в аргументах.
+    """
+    parser = argparse.ArgumentParser(description="Шахматы против компьютера")
+    parser.add_argument(
+        "--depth",
+        type=parse_depth,
+        default=3,
+        help="Глубина поиска в полуходах (по умолчанию 3).",
+    )
+    parser.add_argument("--fen", help="Начальная позиция в формате FEN.")
+    return parser.parse_args(args)
+
+
+def create_board(fen: str | None = None) -> chess.Board:
+    """Создаёт доску для начала партии.
+
+    Args:
+        fen: Позиция в формате FEN или None для стандартной расстановки.
+
+    Returns:
+        Шахматная доска с заданной позицией и очередью хода.
+
+    Raises:
+        ValueError: Если формат FEN неверен или позиция недопустима.
+    """
+    if fen is None:
+        return chess.Board()
+    try:
+        board = chess.Board(fen)
+    except ValueError as error:
+        raise ValueError("Неверный формат FEN.") from error
+    if not board.is_valid():
+        raise ValueError("Недопустимая шахматная позиция в FEN.")
+    return board
 
 
 def render_board(board: chess.Board) -> str:
