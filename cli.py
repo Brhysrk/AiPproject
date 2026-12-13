@@ -131,3 +131,71 @@ def format_legal_moves(board: chess.Board, square: str | None = None) -> str:
     if square is not None:
         return f"С клетки {square} нет допустимых ходов."
     return "Допустимых ходов нет."
+
+
+def format_result(outcome: chess.Outcome) -> str:
+    """Формирует сообщение об итоге партии и причине её завершения.
+
+    Args:
+        outcome: Результат завершённой партии из run_game().
+
+    Returns:
+        Сообщение о победителе или ничьей.
+    """
+    reasons = {
+        chess.Termination.CHECKMATE: "Мат",
+        chess.Termination.STALEMATE: "Пат",
+        chess.Termination.INSUFFICIENT_MATERIAL: "Недостаточно материала",
+        chess.Termination.THREEFOLD_REPETITION: (
+            "Троекратное повторение позиции"
+        ),
+        chess.Termination.FIVEFOLD_REPETITION: (
+            "Пятикратное повторение позиции"
+        ),
+        chess.Termination.FIFTY_MOVES: "Правило 50 ходов",
+        chess.Termination.SEVENTYFIVE_MOVES: "Правило 75 ходов",
+    }
+    if outcome.winner is None:
+        result = "Ничья"
+    elif outcome.winner == chess.WHITE:
+        result = "Победили белые"
+    else:
+        result = "Победили чёрные"
+
+    reason = reasons.get(outcome.termination)
+    if reason:
+        return f"{result}. {reason}."
+    return f"{result}."
+
+
+def format_last_move(board: chess.Board) -> str:
+    """Описывает последний ход в истории доски.
+
+    Args:
+        board: Доска с текущей позицией и историей ходов.
+
+    Returns:
+        Номер хода, цвет игрока и ход в UCI либо сообщение о пустой истории.
+    """
+    if not board.move_stack:
+        return "В истории нет ходов."
+
+    number = board.fullmove_number
+    if board.turn == chess.WHITE:
+        color = "чёрные"
+        number -= 1
+    else:
+        color = "белые"
+    return f"Последний ход {number} ({color}): {board.peek().uci()}."
+
+
+def show_game_result(board: chess.Board, outcome: chess.Outcome) -> None:
+    """Выводит конечную позицию, последний ход и итог партии.
+
+    Args:
+        board: Доска после завершения партии.
+        outcome: Результат из run_game(), включая заявленную ничью.
+    """
+    print(render_board(board))
+    print(format_last_move(board))
+    print(format_result(outcome))

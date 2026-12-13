@@ -5,11 +5,14 @@ import pytest
 
 from cli import (
     format_help,
+    format_last_move,
     format_legal_moves,
+    format_result,
     format_turn,
     get_player_move,
     parse_move_input,
     render_board,
+    show_game_result,
 )
 
 
@@ -174,3 +177,60 @@ def test_format_legal_moves_preserves_board():
 
     assert board.fen() == position
     assert board.move_stack == history
+
+
+@pytest.mark.parametrize(
+    ("winner", "color"), [(chess.WHITE, "белые"), (chess.BLACK, "чёрные")]
+)
+def test_format_checkmate(winner, color):
+    outcome = chess.Outcome(chess.Termination.CHECKMATE, winner)
+
+    assert format_result(outcome) == f"Победили {color}. Мат."
+
+
+@pytest.mark.parametrize(
+    ("termination", "reason"),
+    [
+        (chess.Termination.STALEMATE, "Пат"),
+        (chess.Termination.INSUFFICIENT_MATERIAL, "Недостаточно материала"),
+        (chess.Termination.THREEFOLD_REPETITION, "Троекратное повторение"),
+        (chess.Termination.FIVEFOLD_REPETITION, "Пятикратное повторение"),
+        (chess.Termination.FIFTY_MOVES, "Правило 50 ходов"),
+        (chess.Termination.SEVENTYFIVE_MOVES, "Правило 75 ходов"),
+    ],
+)
+def test_format_draw(termination, reason):
+    result = format_result(chess.Outcome(termination, None))
+
+    assert result.startswith("Ничья.")
+    assert reason in result
+
+
+def test_format_last_move_without_history():
+    assert format_last_move(chess.Board()) == "В истории нет ходов."
+
+
+def test_format_last_move_for_both_colors():
+    board = chess.Board("4k3/8/8/8/8/8/4P3/4K3 w - - 0 12")
+    board.push_uci("e2e4")
+    assert format_last_move(board) == "Последний ход 12 (белые): e2e4."
+
+    board.push_uci("e8d7")
+    assert format_last_move(board) == "Последний ход 12 (чёрные): e8d7."
+    assert len(board.move_stack) == 2
+
+
+def test_show_game_result_for_claimed_draw(capsys):
+    board = chess.Board()
+    for move in ["Nf3", "Nf6", "Ng1", "Ng8"] * 2:
+        board.push_san(move)
+    assert board.outcome() is None
+    outcome = board.outcome(claim_draw=True)
+
+    show_game_result(board, outcome)
+
+    assert capsys.readouterr().out == (
+        f"{render_board(board)}\n"
+        "Последний ход 4 (чёрные): f6g8.\n"
+        "Ничья. Троекратное повторение позиции.\n"
+    )
