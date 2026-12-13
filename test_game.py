@@ -1,7 +1,39 @@
 import chess
 import pytest
 
-from game import apply_move, claim_draw, play_turn, run_game
+from game import apply_move, claim_draw, play_turn, run_game, undo_last_turn
+
+
+@pytest.mark.parametrize("moves", [["e4"], ["e4", "e5"]])
+def test_undo_last_turn(moves):
+    board = chess.Board()
+    for move in moves:
+        board.push_san(move)
+    undo_last_turn(board)
+    assert board.fen() == chess.STARTING_FEN
+    assert board.move_stack == []
+
+
+def test_undo_without_white_move():
+    board = chess.Board()
+    board.turn = chess.BLACK
+    board.push_san("e5")
+    previous = board.fen()
+    with pytest.raises(ValueError, match="Нет хода игрока"):
+        undo_last_turn(board)
+    assert board.fen() == previous
+    assert len(board.move_stack) == 1
+
+
+def test_player_replaces_move_after_undo():
+    board = chess.Board()
+    board.push_san("e4")
+    board.push_san("e5")
+    commands = iter(["undo", "undo", chess.Move.from_uci("d2d4")])
+    errors = []
+    play_turn(board, lambda position: next(commands), None, 1, errors.append)
+    assert errors == ["Нет хода игрока для отмены"]
+    assert board.move_stack == [chess.Move.from_uci("d2d4")]
 
 
 def test_apply_legal_move():

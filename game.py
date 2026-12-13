@@ -1,4 +1,79 @@
 import chess
+import chess.pgn
+
+
+def save_game(board, path, outcome=None):
+    """Сохраняет одну партию в файл PGN в кодировке UTF-8.
+
+    Args:
+        board: Доска с историей ходов.
+        path: Путь к файлу сохранения.
+        outcome: Итог партии, если игрок заявил ничью.
+
+    Raises:
+        OSError: Если файл невозможно записать.
+    """
+    game = chess.pgn.Game.from_board(board)
+    if outcome is not None:
+        game.headers["Result"] = outcome.result()
+    with open(path, "w", encoding="utf-8") as file:
+        print(game, file=file)
+
+
+def load_game(path):
+    """Восстанавливает партию из файла сохранения.
+
+    Args:
+        path: Путь к файлу PGN.
+
+    Returns:
+        Пара из доски с историей и строки результата ("*" для текущей игры).
+
+    Raises:
+        OSError: Если файл невозможно открыть.
+        ValueError: Если сохранение повреждено.
+    """
+    with open(path, encoding="utf-8-sig") as file:
+        content = file.read().strip()
+        if not content.startswith("[") or content.split()[-1] not in (
+            "*", "1-0", "0-1", "1/2-1/2"
+        ):
+            raise ValueError("Файл не содержит полного сохранения PGN")
+        file.seek(0)
+        game = chess.pgn.read_game(file)
+        if game is None or game.errors or chess.pgn.read_game(file) is not None:
+            raise ValueError("Ожидалась одна корректная партия")
+
+    board = game.board()
+    for move in game.mainline_moves():
+        board.push(move)
+    result = game.headers["Result"]
+    if result != content.split()[-1]:
+        raise ValueError("Результаты в заголовке и записи ходов различаются")
+    return board, result
+
+
+def resume_game(path, get_player_move, choose_move, depth, show_error=print):
+    """Загружает сохранение и запускает игровой цикл.
+
+    Args:
+        path: Путь к сохранению.
+        get_player_move: Функция ввода хода.
+        choose_move: Функция выбора хода компьютера.
+        depth: Глубина поиска компьютера.
+        show_error: Функция вывода ошибки игрока.
+
+    Returns:
+        Итог продолженной партии.
+
+    Raises:
+        OSError: Если файл невозможно открыть.
+        ValueError: Если сохранение повреждено или партия закончена.
+    """
+    board, result = load_game(path)
+    if result != "*" or board.outcome() is not None:
+        raise ValueError("Партия уже завершена")
+    return run_game(board, get_player_move, choose_move, depth, show_error)
 
 def apply_move(board: chess.Board, move: chess.Move):
     """Проверяет ход и применяет его к текущей доске.
@@ -42,13 +117,44 @@ def claim_draw(board: chess.Board) -> chess.Outcome:
     return outcome
 
 
+def get_move_history(board: chess.Board) -> str:
+    """Возвращает историю ходов в стандартной шахматной записи.
+
+    Args:
+        board: Игровая доска с историей ходов.
+
+    Returns:
+        Строка вида «1. e4 e5 2. Nf3» или пустая строка до первого хода.
+    """
+    starting_position = board.root()
+    return starting_position.variation_san(board.move_stack)
+
+
+def undo_last_turn(board: chess.Board) -> None:
+    """Возвращает доску к позиции перед последним ходом белых.
+
+    Args:
+        board: Игровая доска с историей ходов.
+
+    Raises:
+        ValueError: Если в истории ещё нет хода белых.
+    """
+    moves_to_undo = 1
+    if board.turn == chess.WHITE:
+        moves_to_undo = 2
+    if len(board.move_stack) < moves_to_undo:
+        raise ValueError("Нет хода игрока для отмены")
+    for _ in range(moves_to_undo):
+        board.pop()
+
+
 def play_turn(board, get_player_move, choose_move, depth, show_error=print):
     """Проводит один ход человека или компьютера в текущей партии.
 
     Args:
         board: Игровая доска.
         get_player_move: Функция, принимающая доску и возвращающая
-            chess.Move или строку "draw" для заявления ничьей.
+            chess.Move или команду "undo", "draw", "save путь".
         choose_move: Функция выбора хода по доске и глубине поиска.
         depth: Глубина поиска компьютера.
         show_error: Функция вывода текста ошибки игрока.
@@ -66,10 +172,16 @@ def play_turn(board, get_player_move, choose_move, depth, show_error=print):
     while True:
         try:
             move = get_player_move(board.copy())
+            if move == "undo":
+                undo_last_turn(board)
+                continue
+            if isinstance(move, str) and move.startswith("save "):
+                save_game(board, move[5:].strip())
+                continue
             if move == "draw":
                 return claim_draw(board)
             return apply_move(board, move)
-        except ValueError as error:
+        except (ValueError, OSError) as error:
             show_error(str(error))
 
 
@@ -78,7 +190,7 @@ def run_game(board, get_player_move, choose_move, depth, show_error=print):
 
     Args:
         board: Доска, на которой будут выполняться ходы.
-        get_player_move: Функция ввода хода игрока или команды "draw".
+        get_player_move: Функция ввода хода или команды игрока.
         choose_move: Функция выбора хода компьютера.
         depth: Глубина поиска компьютера.
         show_error: Функция вывода текста ошибки игрока.
