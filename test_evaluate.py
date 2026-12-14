@@ -5,9 +5,11 @@ from evaluate import (
     doubled_penalty,
     evaluate_position,
     isolated_penalty,
+    king_shield,
     passed_bonus,
     pawn_file_counts,
     piece_value,
+    score_king_safety,
     score_material,
     score_pawn_structure,
     score_piece_activity,
@@ -129,6 +131,43 @@ def test_pawn_structure_mirror_changes_sign():
     board = chess.Board("7k/5pp1/8/2P5/8/8/1P6/K7 w - - 0 1")
 
     assert score_pawn_structure(board.mirror()) == -score_pawn_structure(board)
+
+
+def test_king_shield_counts_covering_pawns():
+    board = chess.Board("6k1/8/8/8/8/8/5PPP/6K1 w - - 0 1")
+
+    assert king_shield(board, chess.WHITE) == 3
+
+
+def test_king_shield_ignores_pawns_behind_king():
+    board = chess.Board("6k1/8/8/8/8/8/8/5PPK w - - 0 1")
+
+    assert king_shield(board, chess.WHITE) == 0
+
+
+def test_king_shield_uses_black_direction():
+    board = chess.Board("6k1/5ppp/8/8/8/8/8/6K1 w - - 0 1")
+
+    assert king_shield(board, chess.BLACK) == 3
+
+
+def test_king_shield_for_side_without_king():
+    board = chess.Board("8/8/8/8/8/8/8/6K1 w - - 0 1")
+
+    assert king_shield(board, chess.BLACK) == 0
+
+
+def test_score_king_safety_rewards_shielded_king():
+    safe = chess.Board("6k1/8/8/8/8/8/5PPP/6K1 w - - 0 1")
+    open_king = chess.Board("6k1/8/8/8/8/8/8/6K1 w - - 0 1")
+
+    assert score_king_safety(safe) > score_king_safety(open_king)
+
+
+def test_score_king_safety_mirror_changes_sign():
+    board = chess.Board("6k1/5ppp/8/8/8/8/5PPP/6K1 w - - 0 1")
+
+    assert score_king_safety(board.mirror()) == -score_king_safety(board)
 
 
 def test_evaluate_position_rewards_white_queen():

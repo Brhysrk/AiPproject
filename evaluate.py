@@ -24,6 +24,7 @@ PASSED_BONUS = (0, 5, 10, 20, 35, 60, 90, 0)
 
 DOUBLED_PENALTY = 12
 ISOLATED_PENALTY = 15
+SHIELD_BONUS = 10
 BOARD_SIZE = 64
 FILE_COUNT = 8
 
@@ -107,6 +108,48 @@ def score_piece_activity(board):
         else:
             score -= bonus
     return score
+
+
+def king_shield(board, color):
+    """Считает пешки, прикрывающие короля указанного цвета.
+
+    Args:
+        board: Текущая доска.
+        color: Цвет короля, chess.WHITE или chess.BLACK.
+
+    Returns:
+        Число своих пешек на вертикалях короля и соседних с ними,
+        стоящих впереди короля по направлению к сопернику.
+        Ноль, если короля указанного цвета нет на доске.
+    """
+    king = board.king(color)
+    if king is None:
+        return 0
+    file = chess.square_file(king)
+    rank = chess.square_rank(king)
+    files = range(max(file - 1, 0), min(file + 1, FILE_COUNT - 1) + 1)
+    shield = 0
+    for square in board.pieces(chess.PAWN, color):
+        step = chess.square_rank(square) - rank
+        if color == chess.BLACK:
+            step = -step
+        if chess.square_file(square) in files and step > 0:
+            shield += 1
+    return shield
+
+
+def score_king_safety(board):
+    """Оценивает прикрытие королей собственными пешками.
+
+    Args:
+        board: Текущая доска.
+
+    Returns:
+        Разница числа прикрывающих пешек в сотых пешки, выгодная белым.
+    """
+    white = king_shield(board, chess.WHITE)
+    black = king_shield(board, chess.BLACK)
+    return SHIELD_BONUS * (white - black)
 
 
 def pawn_file_counts(squares):
@@ -232,4 +275,5 @@ def evaluate_position(board):
         score_material(board)
         + score_piece_activity(board)
         + score_pawn_structure(board)
+        + score_king_safety(board)
     )
