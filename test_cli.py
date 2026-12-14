@@ -11,6 +11,7 @@ from cli import (
     format_result,
     format_turn,
     get_player_move,
+    main,
     parse_arguments,
     parse_move_input,
     render_board,
@@ -23,6 +24,7 @@ def test_default_arguments():
 
     assert args.depth == 3
     assert args.fen is None
+    assert args.load is None
     assert create_board(args.fen).fen() == chess.STARTING_FEN
 
 
@@ -127,7 +129,7 @@ def test_parse_draw_command():
 
 @pytest.mark.parametrize("text", ["", " \t "])
 def test_reject_empty_input(text):
-    with pytest.raises(ValueError, match="Введите ход или команду draw"):
+    with pytest.raises(ValueError, match="Введите ход или команду"):
         parse_move_input(text)
 
 
@@ -274,3 +276,67 @@ def test_show_game_result_for_claimed_draw(capsys):
         "Последний ход 4 (чёрные): f6g8.\n"
         "Ничья. Троекратное повторение позиции.\n"
     )
+
+
+def test_load_excludes_fen():
+    with pytest.raises(SystemExit) as error:
+        parse_arguments(["--load", "game.pgn", "--fen", chess.STARTING_FEN])
+    assert error.value.code == 2
+
+
+def test_save_path_and_undo():
+    assert parse_move_input(" SAVE  Моя Игра.pgn ") == "save Моя Игра.pgn"
+    assert parse_move_input("UNDO") == "undo"
+    with pytest.raises(ValueError, match="Укажите путь"):
+        parse_move_input("save  ")
+
+
+def test_hints_do_not_use_a_turn(monkeypatch, capsys):
+    board = chess.Board()
+    commands = "help\nmoves\nmoves e2\ne2e4\n"
+    monkeypatch.setattr("sys.stdin", StringIO(commands))
+
+    assert get_player_move(board) == chess.Move.from_uci("e2e4")
+    output = capsys.readouterr().out
+    assert format_help() in output
+    assert format_legal_moves(board) in output
+    assert "Допустимые ходы: e2e3, e2e4" in output
+    assert not board.move_stack
+
+
+def test_quit(monkeypatch):
+    monkeypatch.setattr("sys.stdin", StringIO("quit\n"))
+    with pytest.raises(SystemExit) as error:
+        get_player_move(chess.Board())
+    assert error.value.code == 0
+
+
+def test_history_before_move(monkeypatch, capsys):
+    pytest.importorskip("game")
+    board = chess.Board()
+    board.push_san("e4")
+    board.push_san("e5")
+    monkeypatch.setattr("sys.stdin", StringIO("history\ng1f3\n"))
+
+    assert get_player_move(board) == chess.Move.from_uci("g1f3")
+    assert "1. e4 e5" in capsys.readouterr().out
+
+
+def test_load_finished_game(tmp_path, capsys):
+    pytest.importorskip("game")
+    pytest.importorskip("minimax")
+    path = tmp_path / "Моя партия.pgn"
+    path.write_text('[Result "0-1"]\n\n1. e4 e5 0-1\n', encoding="utf-8")
+
+    assert main(["--load", str(path)]) == 0
+    output = capsys.readouterr().out
+    assert "Победили чёрные." in output
+    assert "Последний ход 1 (чёрные): e7e5." in output
+    assert "Введите ход" not in output
+
+
+def test_missing_save(tmp_path, capsys):
+    pytest.importorskip("game")
+    pytest.importorskip("minimax")
+    assert main(["--load", str(tmp_path / "missing.pgn")]) == 1
+    assert "Не удалось открыть сохранение" in capsys.readouterr().out

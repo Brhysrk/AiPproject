@@ -36,7 +36,7 @@ def parse_arguments(args: list[str] | None = None) -> argparse.Namespace:
             аргументов командной строки.
 
     Returns:
-        Параметры depth (глубина поиска) и fen (строка позиции или None).
+        Глубина depth, позиция fen и путь к сохранению load.
 
     Raises:
         SystemExit: При запросе справки или ошибке в аргументах.
@@ -48,7 +48,9 @@ def parse_arguments(args: list[str] | None = None) -> argparse.Namespace:
         default=3,
         help="Глубина поиска в полуходах (по умолчанию 3).",
     )
-    parser.add_argument("--fen", help="Начальная позиция в формате FEN.")
+    start = parser.add_mutually_exclusive_group()
+    start.add_argument("--fen", help="Начальная позиция в формате FEN.")
+    start.add_argument("--load", help="Путь к сохранённой партии PGN.")
     return parser.parse_args(args)
 
 
@@ -112,25 +114,34 @@ def format_turn(board: chess.Board) -> str:
 
 
 def parse_move_input(text: str) -> chess.Move | str:
-    """Разбирает запись хода UCI или команду заявления ничьей.
+    """Разбирает ход UCI или команду, сохраняя регистр пути к файлу.
 
     Args:
         text: Строка, которую ввёл игрок.
 
     Returns:
-        Объект хода или строка "draw" для заявления ничьей.
+        Объект хода или строка команды с её аргументом, если он задан.
 
     Raises:
-        ValueError: Если ввод пустой или формат хода неверный.
+        ValueError: Если ввод пустой, ход или команда записаны неверно.
     """
-    move_text = text.strip().lower()
-    if not move_text:
-        raise ValueError("Введите ход или команду draw.")
-    if move_text == "draw":
-        return move_text
+    parts = text.split(maxsplit=1)
+    if not parts:
+        raise ValueError("Введите ход или команду. Справка: help.")
+    command = parts[0].lower()
+    if command == "save":
+        if len(parts) == 1:
+            raise ValueError("Укажите путь: save партия.pgn")
+        return "save " + parts[1].strip()
+    if command == "moves" and len(parts) == 2:
+        return "moves " + parts[1].strip().lower()
+    if command in ("help", "moves", "history", "undo", "draw", "quit"):
+        if len(parts) > 1:
+            raise ValueError(f"Команда {command} не принимает аргументы.")
+        return command
 
     try:
-        return chess.Move.from_uci(move_text)
+        return chess.Move.from_uci(text.strip().lower())
     except chess.InvalidMoveError as error:
         raise ValueError(
             "Неверный формат хода. Введите, например, e2e4 или e7e8q."
@@ -138,37 +149,62 @@ def parse_move_input(text: str) -> chess.Move | str:
 
 
 def get_player_move(board: chess.Board) -> chess.Move | str:
-    """Показывает позицию и запрашивает одно действие игрока.
+    """Показывает позицию и запрашивает ход после просмотра подсказок.
 
     Args:
         board: Доска с текущей позицией, очередью и номером хода.
 
     Returns:
-        Объект хода или строка "draw" для заявления ничьей.
+        Ход или команда draw, undo либо save с путём для игрового модуля.
 
     Raises:
-        ValueError: Если ввод пустой или формат хода неверный.
+        ValueError: Если игрок неверно указал ход, команду или клетку.
+        SystemExit: Если игрок ввёл quit.
         EOFError: Если поток ввода закончился.
         KeyboardInterrupt: Если пользователь прервал ввод.
     """
     print(render_board(board))
+    if board.move_stack:
+        print(format_last_move(board))
     print(format_turn(board))
-    text = input("Введите ход (e2e4) или draw для заявления ничьей: ")
-    return parse_move_input(text)
+    while True:
+        text = input("Введите ход (e2e4) или команду (help — справка): ")
+        action = parse_move_input(text)
+        if action == "help":
+            print(format_help())
+        elif action == "history":
+            from game import get_move_history
+
+            print(get_move_history(board) or "В истории нет ходов.")
+        elif action == "moves":
+            print(format_legal_moves(board))
+        elif isinstance(action, str) and action.startswith("moves "):
+            print(format_legal_moves(board, action[6:]))
+        elif action == "quit":
+            print("Выход из игры.")
+            raise SystemExit(0)
+        else:
+            return action
 
 
 def format_help() -> str:
     """Формирует краткую справку по вводу хода.
 
     Returns:
-        Инструкции по записи хода, превращению пешки и заявлению ничьей.
+        Примеры ходов и список команд.
     """
     return (
         "Введите ход в формате UCI: исходная и конечная клетки подряд, "
         "например e2e4.\n"
         "При превращении пешки добавьте букву фигуры: q — ферзь, "
         "r — ладья, b — слон, n — конь. Например, e7e8q.\n"
-        "Для заявления ничьей введите draw."
+        "help — показать справку.\n"
+        "moves — все допустимые ходы, moves e2 — ходы с клетки e2.\n"
+        "history — история ходов.\n"
+        "undo — отменить последний ход игрока и ответ компьютера.\n"
+        "draw — заявить ничью.\n"
+        "save Моя партия.pgn — сохранить партию в указанный файл.\n"
+        "quit — выйти из игры."
     )
 
 
@@ -273,3 +309,84 @@ def show_game_result(board: chess.Board, outcome: chess.Outcome) -> None:
     print(render_board(board))
     print(format_last_move(board))
     print(format_result(outcome))
+
+
+def show_saved_result(board: chess.Board, result: str) -> None:
+    """Показывает итог из PGN, если причина завершения неизвестна.
+
+    Args:
+        board: Конечная позиция сохранённой партии.
+        result: Счёт завершённой партии из PGN.
+    """
+    outcome = board.outcome(claim_draw=True)
+    if outcome is not None and outcome.result() == result:
+        show_game_result(board, outcome)
+        return
+
+    results = {
+        "1-0": "Победили белые.",
+        "0-1": "Победили чёрные.",
+        "1/2-1/2": "Ничья.",
+    }
+    print(render_board(board))
+    print(format_last_move(board))
+    print(results[result])
+
+
+def show_error(message: str) -> None:
+    """Выводит ошибку хода или сохранения перед повторным запросом.
+
+    Args:
+        message: Текст ошибки из игрового модуля.
+    """
+    print(f"Ошибка: {message}")
+
+
+def main(args: list[str] | None = None) -> int:
+    """Запускает новую партию или открывает сохранение.
+
+    Args:
+        args: Аргументы запуска без имени программы или None для консоли.
+
+    Returns:
+        Код выхода 0 при завершении игры или 1 при ошибке запуска.
+
+    Raises:
+        SystemExit: При выводе справки, ошибке аргументов или команде quit.
+    """
+    options = parse_arguments(args)
+    try:
+        from game import load_game, run_game
+        from minimax import choose_move
+    except ImportError as error:
+        print(f"Не удалось подключить модули игры: {error}")
+        return 1
+
+    try:
+        if options.load is not None:
+            board, result = load_game(options.load)
+            if not board.is_valid():
+                raise ValueError("Недопустимая позиция в сохранении.")
+            if result != "*":
+                show_saved_result(board, result)
+                return 0
+        else:
+            board = create_board(options.fen)
+
+        outcome = run_game(
+            board, get_player_move, choose_move, options.depth, show_error
+        )
+        show_game_result(board, outcome)
+    except OSError as error:
+        print(f"Не удалось открыть сохранение: {error}")
+        return 1
+    except ValueError as error:
+        show_error(str(error))
+        return 1
+    except (EOFError, KeyboardInterrupt):
+        print("\nВыход из игры.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
