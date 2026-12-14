@@ -40,16 +40,12 @@ def piece_value(piece):
 
     Raises:
         TypeError: Если передан объект другого типа.
-        ValueError: Если тип фигуры отсутствует в таблице цен.
     """
     if piece is None:
         return 0
     if not isinstance(piece, chess.Piece):
         raise TypeError("Ожидается фигура chess.Piece или None")
-    try:
-        return PIECE_VALUES[piece.piece_type]
-    except KeyError as error:
-        raise ValueError("Неизвестная фигура") from error
+    return PIECE_VALUES[piece.piece_type]
 
 
 def square_bonus(square):
