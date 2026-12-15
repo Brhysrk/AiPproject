@@ -1,5 +1,39 @@
+from dataclasses import dataclass
+
 import chess
 import chess.pgn
+
+
+@dataclass(frozen=True)
+class Resignation:
+    """Результат сдачи партии.
+
+    Attributes:
+        winner: Цвет победителя.
+    """
+
+    winner: chess.Color
+
+    def result(self) -> str:
+        """Возвращает результат сдачи в формате PGN."""
+        return "1-0" if self.winner == chess.WHITE else "0-1"
+
+
+def resign_game(board: chess.Board) -> Resignation:
+    """Завершает партию сдачей стороны, которой принадлежит ход.
+
+    Args:
+        board: Текущая доска.
+
+    Returns:
+        Результат с победой соперника без добавления хода на доску.
+
+    Raises:
+        ValueError: Если партия уже завершена по правилам шахмат.
+    """
+    if board.is_game_over():
+        raise ValueError("Партия уже завершена")
+    return Resignation(winner=not board.turn)
 
 
 def save_game(board, path, outcome=None):
@@ -8,7 +42,7 @@ def save_game(board, path, outcome=None):
     Args:
         board: Доска с историей ходов.
         path: Путь к файлу сохранения.
-        outcome: Итог партии, если игрок заявил ничью.
+        outcome: Итог партии, включая заявление ничьей или сдачу.
 
     Raises:
         OSError: Если файл невозможно записать.
@@ -27,7 +61,7 @@ def load_game(path):
         path: Путь к файлу PGN.
 
     Returns:
-        Пара из доски с историей и строки результата ("*" для текущей игры).
+        Доска с историей и строка результата ("*" для текущей игры).
 
     Raises:
         OSError: Если файл невозможно открыть.
@@ -41,7 +75,9 @@ def load_game(path):
             raise ValueError("Файл не содержит полного сохранения PGN")
         file.seek(0)
         game = chess.pgn.read_game(file)
-        if game is None or game.errors or chess.pgn.read_game(file) is not None:
+        if game is None or game.errors:
+            raise ValueError("Ожидалась одна корректная партия")
+        if chess.pgn.read_game(file) is not None:
             raise ValueError("Ожидалась одна корректная партия")
 
     board = game.board()
@@ -75,6 +111,7 @@ def resume_game(path, get_player_move, choose_move, depth, show_error=print):
         raise ValueError("Партия уже завершена")
     return run_game(board, get_player_move, choose_move, depth, show_error)
 
+
 def apply_move(board: chess.Board, move: chess.Move):
     """Проверяет ход и применяет его к текущей доске.
 
@@ -105,7 +142,7 @@ def claim_draw(board: chess.Board) -> chess.Outcome:
         Итог партии при принятом заявлении.
 
     Raises:
-        ValueError: Если партия закончена или оснований для заявления нет.
+        ValueError: Партия завершена или нет оснований для ничьей.
     """
     if board.outcome() is not None:
         raise ValueError("Партия уже завершена")
@@ -128,6 +165,56 @@ def get_move_history(board: chess.Board) -> str:
     """
     starting_position = board.root()
     return starting_position.variation_san(board.move_stack)
+
+
+def get_captured_pieces(board: chess.Board) -> list[chess.Piece]:
+    """Находит взятые фигуры по истории партии.
+
+    Args:
+        board: Доска с историей ходов.
+
+    Returns:
+        Список снятых с доски фигур в порядке взятия.
+    """
+    position = board.root()
+    captured = []
+    for move in board.move_stack:
+        if position.is_en_passant(move):
+            captured.append(chess.Piece(chess.PAWN, not position.turn))
+        elif position.is_capture(move):
+            captured.append(position.piece_at(move.to_square))
+        position.push(move)
+    return captured
+
+
+def get_game_statistics(board: chess.Board) -> dict[str, int]:
+    """Считает события в сыгранной части партии.
+
+    Args:
+        board: Доска с историей ходов.
+
+    Returns:
+        Словарь с числом полуходов (moves), взятий (captures),
+        шахов с учётом мата (checks) и рокировок (castles).
+    """
+    position = board.root()
+    captures = 0
+    checks = 0
+    castles = 0
+    for move in board.move_stack:
+        if position.is_capture(move):
+            captures += 1
+        if position.is_castling(move):
+            castles += 1
+        position.push(move)
+        if position.is_check():
+            checks += 1
+    return {
+        "moves": len(board.move_stack),
+        "captures": captures,
+        "checks": checks,
+        "castles": castles,
+    }
 
 
 def undo_last_turn(board: chess.Board) -> None:
@@ -154,7 +241,7 @@ def play_turn(board, get_player_move, choose_move, depth, show_error=print):
     Args:
         board: Игровая доска.
         get_player_move: Функция, принимающая доску и возвращающая
-            chess.Move или команду "undo", "draw", "save путь".
+            chess.Move или команду undo, draw, save либо resign.
         choose_move: Функция выбора хода по доске и глубине поиска.
         depth: Глубина поиска компьютера.
         show_error: Функция вывода текста ошибки игрока.
@@ -172,6 +259,12 @@ def play_turn(board, get_player_move, choose_move, depth, show_error=print):
     while True:
         try:
             move = get_player_move(board.copy())
+            if move == "resign":
+                return resign_game(board)
+            if isinstance(move, str) and move.startswith("resign "):
+                outcome = resign_game(board)
+                save_game(board, move[7:].strip(), outcome)
+                return outcome
             if move == "undo":
                 undo_last_turn(board)
                 continue
@@ -196,7 +289,7 @@ def run_game(board, get_player_move, choose_move, depth, show_error=print):
         show_error: Функция вывода текста ошибки игрока.
 
     Returns:
-        Итог партии в виде chess.Outcome.
+        Итог партии в виде chess.Outcome или Resignation.
 
     Raises:
         ValueError: Если компьютер выбрал недопустимый ход.

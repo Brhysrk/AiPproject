@@ -1,3 +1,4 @@
+import sys
 from io import StringIO
 
 import chess
@@ -58,7 +59,8 @@ def test_invalid_board_position():
         create_board("8/8/8/8/8/8/8/8 w - - 0 1")
 
 
-def test_render_starting_board():
+def test_render_starting_board(monkeypatch):
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: False)
     lines = render_board(chess.Board()).splitlines()
 
     assert lines[:9] == [
@@ -75,7 +77,8 @@ def test_render_starting_board():
     assert "пустая клетка" in lines[10]
 
 
-def test_render_board_after_capture():
+def test_render_board_after_capture(monkeypatch):
+    monkeypatch.setenv("NO_COLOR", "1")
     board = chess.Board()
     for move in ("e4", "d5", "exd5"):
         board.push_san(move)
@@ -88,6 +91,32 @@ def test_render_board_after_capture():
     assert lines[4] == "4 . . . . . . . ."
     assert lines[6] == "2 P P P P . P P P"
     assert board.fen() == position
+
+
+def test_board_colors_only_cover_pieces(monkeypatch):
+    board = chess.Board()
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    monkeypatch.setenv("TERM", "xterm-256color")
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    colored = render_board(board)
+
+    monkeypatch.setenv("NO_COLOR", "1")
+    plain = render_board(board)
+    assert "\033[" not in plain
+    assert colored.count("\033[97m") == 16
+    assert colored.count("\033[96m") == 16
+    for piece in "KQRBNPkqrbnp":
+        code = 97 if piece.isupper() else 96
+        colored = colored.replace(f"\033[{code}m{piece}\033[39m", piece)
+    assert colored == plain
+
+
+def test_plain_board_in_dumb_terminal(monkeypatch):
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    monkeypatch.setenv("TERM", "dumb")
+    monkeypatch.delenv("NO_COLOR", raising=False)
+
+    assert "\033[" not in render_board(chess.Board())
 
 
 def test_format_first_white_turn():
@@ -302,6 +331,23 @@ def test_hints_do_not_use_a_turn(monkeypatch, capsys):
     assert format_legal_moves(board) in output
     assert "Допустимые ходы: e2e3, e2e4" in output
     assert not board.move_stack
+
+
+def test_stats_and_resign(monkeypatch, capsys, tmp_path):
+    from cli import main
+    from game import load_game
+
+    path = tmp_path / "итог партии.pgn"
+    commands = StringIO(f"stats\ncaptured\nresign {path}\n")
+    monkeypatch.setattr("sys.stdin", commands)
+    assert main([]) == 0
+    output = capsys.readouterr().out
+    assert "Полуходы: 0" in output
+    assert "Белые потеряли: нет потерь" in output
+    assert "Победили чёрные. Белые сдались." in output
+    board, result = load_game(path)
+    assert result == "0-1"
+    assert board.move_stack == []
 
 
 def test_quit(monkeypatch):
