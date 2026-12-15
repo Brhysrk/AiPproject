@@ -1,6 +1,9 @@
 import argparse
+import os
+import sys
 
 import chess
+import colorama
 
 from game import Resignation, get_captured_pieces, get_game_statistics
 
@@ -82,15 +85,33 @@ def create_board(fen: str | None = None) -> chess.Board:
 def render_board(board: chess.Board) -> str:
     """Отображает шахматную доску со стороны белых.
 
+    В цветном терминале белые фигуры ярко-белые, а чёрные — голубые.
+    При перенаправлении вывода или заданном NO_COLOR цвета отключены.
+
     Args:
         board: Доска с текущим расположением фигур.
 
     Returns:
         Многострочное изображение доски с координатами и обозначениями.
     """
+    use_color = (
+        sys.stdout.isatty()
+        and os.getenv("TERM") != "dumb"
+        and not os.getenv("NO_COLOR")
+    )
     board_rows = str(board).splitlines()
     lines = []
     for rank, pieces in zip(reversed(chess.RANK_NAMES), board_rows):
+        if use_color:
+            cells = []
+            for symbol in pieces.split():
+                if symbol != ".":
+                    color = colorama.Fore.LIGHTWHITE_EX
+                    if symbol.islower():
+                        color = colorama.Fore.LIGHTCYAN_EX
+                    symbol = color + symbol + colorama.Fore.RESET
+                cells.append(symbol)
+            pieces = " ".join(cells)
         lines.append(f"{rank} {pieces}")
     lines.append("  " + " ".join(chess.FILE_NAMES))
     lines.append("")
@@ -380,6 +401,7 @@ def main(args: list[str] | None = None) -> int:
         SystemExit: При справке, ошибке аргументов или команде quit.
     """
     options = parse_arguments(args)
+    colorama.just_fix_windows_console()
     try:
         from game import load_game, run_game
         from minimax import choose_move
