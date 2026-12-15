@@ -1,5 +1,7 @@
 import chess
 
+from evaluate import evaluate_position
+
 PIECE_VALUES = {
     chess.PAWN: 100,
     chess.KNIGHT: 320,
@@ -80,6 +82,8 @@ def get_move_priority(board, move):
         victim = board.piece_at(move.to_square)
         attacker = board.piece_at(move.from_square)
         victim_value = get_piece_value(victim)
+        if board.is_en_passant(move):
+            victim_value = PIECE_VALUES[chess.PAWN]
         attacker_value = get_piece_value(attacker)
         priority += victim_value - attacker_value
     if move.promotion is not None:
@@ -146,12 +150,10 @@ def minimax_alpha_beta(board, depth, alpha, beta, maximizing_player):
     Returns:
         int: Оценка.
     """
-    if board.is_checkmate():
-        if maximizing_player:
-            return -99999
-        return 99999
-    if depth == 0 or board.is_game_over():
+    if board.is_game_over():
         return evaluate_board_basic(board)
+    if depth == 0:
+        return evaluate_position(board)
     legal_moves = order_moves(board)
     if maximizing_player:
         max_eval = -1000000

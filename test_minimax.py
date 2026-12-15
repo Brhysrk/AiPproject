@@ -1,5 +1,7 @@
 import pytest
 import chess
+from evaluate import evaluate_position
+from minimax import minimax_alpha_beta
 from minimax import (
     get_move_notation,
     order_moves,
@@ -7,6 +9,14 @@ from minimax import (
     get_best_move,
     choose_move
 )
+
+
+def test_search_uses_position_score():
+    board = chess.Board()
+    board.push_san("Nf3")
+    score = minimax_alpha_beta(board, 0, -1000000, 1000000, False)
+    assert score == evaluate_position(board)
+    assert score != evaluate_board_basic(board)
 
 
 def test_get_move_notation_positive():
