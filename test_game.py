@@ -125,7 +125,8 @@ def test_claim_repetition():
     board = chess.Board()
     for move in ["g1f3", "g8f6", "f3g1", "f6g8"] * 2:
         assert apply_move(board, chess.Move.from_uci(move)) is None
-    assert claim_draw(board).termination == chess.Termination.THREEFOLD_REPETITION
+    outcome = claim_draw(board)
+    assert outcome.termination == chess.Termination.THREEFOLD_REPETITION
 
 
 def test_reject_draw_claim():

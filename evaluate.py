@@ -267,9 +267,8 @@ def evaluate_position(board):
     """
     if not isinstance(board, chess.Board):
         raise TypeError("Ожидается доска chess.Board")
-    return (
-        score_material(board)
-        + score_piece_activity(board)
-        + score_pawn_structure(board)
-        + score_king_safety(board)
-    )
+    score = score_material(board)
+    score += score_piece_activity(board)
+    score += score_pawn_structure(board)
+    score += score_king_safety(board)
+    return score

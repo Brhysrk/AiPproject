@@ -58,7 +58,7 @@ def get_move_notation(board, move):
     """
     if move not in board.legal_moves:
         return move.uci()
-        
+
     try:
         return board.san(move)
     except ValueError:
@@ -197,27 +197,27 @@ def get_best_move(board, depth=3):
     try:
         if depth < 1:
             raise ValueError("Глубина поиска должна быть не менее 1.")
-            
+
         if board.is_game_over():
             return None
-            
+
         legal_moves = order_moves(board)
         if len(legal_moves) == 0:
             return None
-            
+
         is_white_turn = board.turn == chess.WHITE
         best_move = None
         best_value = -1000000 if is_white_turn else 1000000
         alpha = -1000000
         beta = 1000000
-        
+
         for move in legal_moves:
             board.push(move)
             current_value = minimax_alpha_beta(
                 board, depth - 1, alpha, beta, not is_white_turn
             )
             board.pop()
-            
+
             if is_white_turn:
                 if current_value > best_value:
                     best_value = current_value
@@ -228,11 +228,11 @@ def get_best_move(board, depth=3):
                     best_value = current_value
                     best_move = move
                 beta = min(beta, best_value)
-                
+
         if best_move is None:
             return legal_moves[0]
         return best_move
-        
+
     except ValueError as error:
         print(f"Ошибка при поиске хода: {error}")
         raise

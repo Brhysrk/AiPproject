@@ -30,7 +30,7 @@ def test_get_move_notation_positive():
 
 def test_get_move_notation_negative():
     """
-    Негативный тест: проверка блока try/except/if при передаче невозможного хода.
+    Для недопустимого хода сохраняется запись UCI.
     """
     board = chess.Board()
     illegal_move = chess.Move.from_uci("e2e5")
@@ -39,7 +39,7 @@ def test_get_move_notation_negative():
 
 def test_order_moves_positive():
     """
-    Позитивный тест: сортировка ходов возвращает 20 валидных ходов в начале игры.
+    После сортировки в начальной позиции остаётся 20 ходов.
     """
     board = chess.Board()
     ordered_moves = order_moves(board)
@@ -60,13 +60,14 @@ def test_get_best_move_negative_depth():
     Негативный тест: ValueError при глубине < 1.
     """
     board = chess.Board()
-    with pytest.raises(ValueError, match="Глубина поиска должна быть не менее 1."):
+    message = "Глубина поиска должна быть не менее 1."
+    with pytest.raises(ValueError, match=message):
         get_best_move(board, depth=0)
 
 
 def test_get_best_move_game_over():
     """
-    Негативный тест: движок не должен делать ход, если партия завершена (например, ничья).
+    После завершения партии движок не выбирает ход.
     """
     board = chess.Board("8/8/8/8/8/8/8/K6k w - - 0 1")
     assert get_best_move(board) is None
@@ -95,17 +96,19 @@ def test_engine_handles_en_passant():
     Позитивный тест: движок должен видеть взятие на проходе.
     Проверяем, что ход e5f6 генерируется нашей функцией order_moves.
     """
-    board = chess.Board("rnbqkbnr/ppp1p1pp/8/3pPp2/8/8/PPPP1PPP/RNBQKBNR w KQkq f6 0 3")
+    board = chess.Board(
+        "rnbqkbnr/ppp1p1pp/8/3pPp2/8/8/PPPP1PPP/RNBQKBNR w KQkq f6 0 3"
+    )
     available_moves = order_moves(board)
     en_passant_move = chess.Move.from_uci("e5f6")
-    
+
     assert en_passant_move in available_moves
     assert board.is_en_passant(en_passant_move)
 
 
 def test_position_restoration():
     """
-    Позитивный тест: после работы движка доска должна оставаться в исходном состоянии.
+    После поиска хода позиция на доске сохраняется.
     """
     board = chess.Board()
     original_fen = board.fen()

@@ -61,7 +61,7 @@ def load_game(path):
         path: Путь к файлу PGN.
 
     Returns:
-        Пара из доски с историей и строки результата ("*" для текущей игры).
+        Доска с историей и строка результата ("*" для текущей игры).
 
     Raises:
         OSError: Если файл невозможно открыть.
@@ -75,11 +75,9 @@ def load_game(path):
             raise ValueError("Файл не содержит полного сохранения PGN")
         file.seek(0)
         game = chess.pgn.read_game(file)
-        if (
-            game is None
-            or game.errors
-            or chess.pgn.read_game(file) is not None
-        ):
+        if game is None or game.errors:
+            raise ValueError("Ожидалась одна корректная партия")
+        if chess.pgn.read_game(file) is not None:
             raise ValueError("Ожидалась одна корректная партия")
 
     board = game.board()
@@ -144,7 +142,7 @@ def claim_draw(board: chess.Board) -> chess.Outcome:
         Итог партии при принятом заявлении.
 
     Raises:
-        ValueError: Если партия закончена или оснований для заявления нет.
+        ValueError: Партия завершена или нет оснований для ничьей.
     """
     if board.outcome() is not None:
         raise ValueError("Партия уже завершена")

@@ -162,7 +162,7 @@ def get_player_move(board: chess.Board) -> chess.Move | str:
         board: Доска с текущей позицией, очередью и номером хода.
 
     Returns:
-        Ход или команда draw, undo, resign либо save для игрового модуля.
+        Ход или команда draw, undo, resign либо save.
 
     Raises:
         ValueError: Если игрок неверно указал ход, команду или клетку.
@@ -308,7 +308,7 @@ def format_last_move(board: chess.Board) -> str:
         board: Доска с текущей позицией и историей ходов.
 
     Returns:
-        Номер хода, цвет игрока и ход в UCI либо сообщение о пустой истории.
+        Номер хода, цвет, ход в UCI или сообщение о пустой истории.
     """
     if not board.move_stack:
         return "В истории нет ходов."
@@ -371,13 +371,13 @@ def main(args: list[str] | None = None) -> int:
     """Запускает новую партию или открывает сохранение.
 
     Args:
-        args: Аргументы запуска без имени программы или None для консоли.
+        args: Аргументы без имени программы или None для консоли.
 
     Returns:
         Код выхода 0 при завершении игры или 1 при ошибке запуска.
 
     Raises:
-        SystemExit: При выводе справки, ошибке аргументов или команде quit.
+        SystemExit: При справке, ошибке аргументов или команде quit.
     """
     options = parse_arguments(args)
     try:
