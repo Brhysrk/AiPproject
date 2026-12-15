@@ -75,7 +75,11 @@ def load_game(path):
             raise ValueError("Файл не содержит полного сохранения PGN")
         file.seek(0)
         game = chess.pgn.read_game(file)
-        if game is None or game.errors or chess.pgn.read_game(file) is not None:
+        if (
+            game is None
+            or game.errors
+            or chess.pgn.read_game(file) is not None
+        ):
             raise ValueError("Ожидалась одна корректная партия")
 
     board = game.board()

@@ -159,7 +159,9 @@ def minimax_alpha_beta(board, depth, alpha, beta, maximizing_player):
         max_eval = -1000000
         for move in legal_moves:
             board.push(move)
-            current_eval = minimax_alpha_beta(board, depth - 1, alpha, beta, False)
+            current_eval = minimax_alpha_beta(
+                board, depth - 1, alpha, beta, False
+            )
             board.pop()
             max_eval = max(max_eval, current_eval)
             alpha = max(alpha, current_eval)
@@ -170,7 +172,9 @@ def minimax_alpha_beta(board, depth, alpha, beta, maximizing_player):
         min_eval = 1000000
         for move in legal_moves:
             board.push(move)
-            current_eval = minimax_alpha_beta(board, depth - 1, alpha, beta, True)
+            current_eval = minimax_alpha_beta(
+                board, depth - 1, alpha, beta, True
+            )
             board.pop()
             min_eval = min(min_eval, current_eval)
             beta = min(beta, current_eval)
@@ -209,7 +213,9 @@ def get_best_move(board, depth=3):
         
         for move in legal_moves:
             board.push(move)
-            current_value = minimax_alpha_beta(board, depth - 1, alpha, beta, not is_white_turn)
+            current_value = minimax_alpha_beta(
+                board, depth - 1, alpha, beta, not is_white_turn
+            )
             board.pop()
             
             if is_white_turn:
