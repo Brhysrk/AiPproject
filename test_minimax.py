@@ -1,0 +1,122 @@
+import pytest
+import chess
+from evaluate import evaluate_position
+from minimax import minimax_alpha_beta
+from minimax import (
+    get_move_notation,
+    order_moves,
+    evaluate_board_basic,
+    get_best_move,
+    choose_move
+)
+
+
+def test_search_uses_position_score():
+    board = chess.Board()
+    board.push_san("Nf3")
+    score = minimax_alpha_beta(board, 0, -1000000, 1000000, False)
+    assert score == evaluate_position(board)
+    assert score != evaluate_board_basic(board)
+
+
+def test_get_move_notation_positive():
+    """
+    Позитивный тест: корректный перевод хода в нотацию (e2e4 -> e4).
+    """
+    board = chess.Board()
+    move = chess.Move.from_uci("e2e4")
+    assert get_move_notation(board, move) == "e4"
+
+
+def test_get_move_notation_negative():
+    """
+    Негативный тест: проверка блока try/except/if при передаче невозможного хода.
+    """
+    board = chess.Board()
+    illegal_move = chess.Move.from_uci("e2e5")
+    assert get_move_notation(board, illegal_move) == "e2e5"
+
+
+def test_order_moves_positive():
+    """
+    Позитивный тест: сортировка ходов возвращает 20 валидных ходов в начале игры.
+    """
+    board = chess.Board()
+    ordered_moves = order_moves(board)
+    assert isinstance(ordered_moves, list)
+    assert len(ordered_moves) == 20
+
+
+def test_evaluate_board_basic_positive():
+    """
+    Позитивный тест: оценка начальной доски равна 0.
+    """
+    board = chess.Board()
+    assert evaluate_board_basic(board) == 0
+
+
+def test_get_best_move_negative_depth():
+    """
+    Негативный тест: ValueError при глубине < 1.
+    """
+    board = chess.Board()
+    with pytest.raises(ValueError, match="Глубина поиска должна быть не менее 1."):
+        get_best_move(board, depth=0)
+
+
+def test_get_best_move_game_over():
+    """
+    Негативный тест: движок не должен делать ход, если партия завершена (например, ничья).
+    """
+    board = chess.Board("8/8/8/8/8/8/8/K6k w - - 0 1")
+    assert get_best_move(board) is None
+
+
+def test_find_mate_in_one_white():
+    """
+    Позитивный тест: поиск мата в один ход за белых (Ладья на e8).
+    """
+    board = chess.Board("6k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 1")
+    best_move = get_best_move(board, depth=2)
+    assert get_move_notation(board, best_move) == "Re8#"
+
+
+def test_find_mate_in_one_black():
+    """
+    Позитивный тест: поиск мата в один ход за черных (Ладья на e1).
+    """
+    board = chess.Board("4r1k1/5ppp/8/8/8/8/5PPP/6K1 b - - 0 1")
+    best_move = get_best_move(board, depth=2)
+    assert get_move_notation(board, best_move) == "Re1#"
+
+
+def test_engine_handles_en_passant():
+    """
+    Позитивный тест: движок должен видеть взятие на проходе.
+    Проверяем, что ход e5f6 генерируется нашей функцией order_moves.
+    """
+    board = chess.Board("rnbqkbnr/ppp1p1pp/8/3pPp2/8/8/PPPP1PPP/RNBQKBNR w KQkq f6 0 3")
+    available_moves = order_moves(board)
+    en_passant_move = chess.Move.from_uci("e5f6")
+    
+    assert en_passant_move in available_moves
+    assert board.is_en_passant(en_passant_move)
+
+
+def test_position_restoration():
+    """
+    Позитивный тест: после работы движка доска должна оставаться в исходном состоянии.
+    """
+    board = chess.Board()
+    original_fen = board.fen()
+    get_best_move(board, depth=2)
+    assert board.fen() == original_fen
+
+
+def test_compatibility_choose_move():
+    """
+    Позитивный тест: функция-обертка choose_move возвращает ход.
+    """
+    board = chess.Board()
+    move = choose_move(board, depth=1)
+    assert move in board.legal_moves
