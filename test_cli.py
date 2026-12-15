@@ -304,6 +304,23 @@ def test_hints_do_not_use_a_turn(monkeypatch, capsys):
     assert not board.move_stack
 
 
+def test_stats_and_resign(monkeypatch, capsys, tmp_path):
+    from cli import main
+    from game import load_game
+
+    path = tmp_path / "итог партии.pgn"
+    commands = StringIO(f"stats\ncaptured\nresign {path}\n")
+    monkeypatch.setattr("sys.stdin", commands)
+    assert main([]) == 0
+    output = capsys.readouterr().out
+    assert "Полуходы: 0" in output
+    assert "Белые потеряли: нет потерь" in output
+    assert "Победили чёрные. Белые сдались." in output
+    board, result = load_game(path)
+    assert result == "0-1"
+    assert board.move_stack == []
+
+
 def test_quit(monkeypatch):
     monkeypatch.setattr("sys.stdin", StringIO("quit\n"))
     with pytest.raises(SystemExit) as error:

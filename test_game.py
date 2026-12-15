@@ -1,7 +1,51 @@
 import chess
 import pytest
 
-from game import apply_move, claim_draw, play_turn, run_game, undo_last_turn
+from game import (
+    apply_move, claim_draw, get_captured_pieces, get_game_statistics,
+    play_turn, resign_game, run_game, undo_last_turn,
+)
+
+
+def test_resign_on_black_turn():
+    board = chess.Board()
+    board.push_san("e4")
+    assert resign_game(board).result() == "1-0"
+    assert len(board.move_stack) == 1
+
+
+def test_cannot_resign_after_mate():
+    board = chess.Board()
+    for move in ["f3", "e5", "g4", "Qh4#"]:
+        board.push_san(move)
+    with pytest.raises(ValueError):
+        resign_game(board)
+
+
+def test_en_passant_and_undo():
+    board = chess.Board()
+    for move in ["e4", "a6", "e5", "d5", "exd6", "cxd6"]:
+        board.push_san(move)
+    original = board.fen()
+    assert get_captured_pieces(board) == [
+        chess.Piece(chess.PAWN, chess.BLACK),
+        chess.Piece(chess.PAWN, chess.WHITE),
+    ]
+    assert get_game_statistics(board)["captures"] == 2
+    assert board.fen() == original
+    undo_last_turn(board)
+    assert get_captured_pieces(board) == []
+    assert get_game_statistics(board) == {
+        "moves": 4, "captures": 0, "checks": 0, "castles": 0,
+    }
+
+
+def test_castling_with_check():
+    board = chess.Board("5k2/8/8/8/8/8/8/4K2R w K - 0 1")
+    board.push_san("O-O+")
+    assert get_game_statistics(board) == {
+        "moves": 1, "captures": 0, "checks": 1, "castles": 1,
+    }
 
 
 @pytest.mark.parametrize("moves", [["e4"], ["e4", "e5"]])
