@@ -1,13 +1,14 @@
 import pytest
 import chess
 from evaluate import evaluate_position
-from minimax import minimax_alpha_beta
 from minimax import (
+    minimax_alpha_beta,
+    quiescence_search,
     get_move_notation,
     order_moves,
     evaluate_board_basic,
     get_best_move,
-    choose_move
+    choose_move,
 )
 
 
@@ -30,7 +31,7 @@ def test_get_move_notation_positive():
 
 def test_get_move_notation_negative():
     """
-    Для недопустимого хода сохраняется запись UCI.
+    Негативный тест: проверка блока try/except/if при передаче невозможного хода.
     """
     board = chess.Board()
     illegal_move = chess.Move.from_uci("e2e5")
@@ -39,7 +40,7 @@ def test_get_move_notation_negative():
 
 def test_order_moves_positive():
     """
-    После сортировки в начальной позиции остаётся 20 ходов.
+    Позитивный тест: сортировка ходов возвращает 20 валидных ходов в начале игры.
     """
     board = chess.Board()
     ordered_moves = order_moves(board)
@@ -60,14 +61,13 @@ def test_get_best_move_negative_depth():
     Негативный тест: ValueError при глубине < 1.
     """
     board = chess.Board()
-    message = "Глубина поиска должна быть не менее 1."
-    with pytest.raises(ValueError, match=message):
+    with pytest.raises(ValueError, match="Глубина поиска должна быть не менее 1."):
         get_best_move(board, depth=0)
 
 
 def test_get_best_move_game_over():
     """
-    После завершения партии движок не выбирает ход.
+    Негативный тест: движок не должен делать ход, если партия завершена (например, ничья).
     """
     board = chess.Board("8/8/8/8/8/8/8/K6k w - - 0 1")
     assert get_best_move(board) is None
@@ -96,9 +96,7 @@ def test_engine_handles_en_passant():
     Позитивный тест: движок должен видеть взятие на проходе.
     Проверяем, что ход e5f6 генерируется нашей функцией order_moves.
     """
-    board = chess.Board(
-        "rnbqkbnr/ppp1p1pp/8/3pPp2/8/8/PPPP1PPP/RNBQKBNR w KQkq f6 0 3"
-    )
+    board = chess.Board("rnbqkbnr/ppp1p1pp/8/3pPp2/8/8/PPPP1PPP/RNBQKBNR w KQkq f6 0 3")
     available_moves = order_moves(board)
     en_passant_move = chess.Move.from_uci("e5f6")
 
@@ -108,7 +106,7 @@ def test_engine_handles_en_passant():
 
 def test_position_restoration():
     """
-    После поиска хода позиция на доске сохраняется.
+    Позитивный тест: после работы движка доска должна оставаться в исходном состоянии.
     """
     board = chess.Board()
     original_fen = board.fen()
@@ -123,3 +121,45 @@ def test_compatibility_choose_move():
     board = chess.Board()
     move = choose_move(board, depth=1)
     assert move in board.legal_moves
+
+
+def test_quiescence_profitable_capture():
+    """Позитивный тест: выгодное взятие ферзя пешкой."""
+    board = chess.Board("4k3/8/8/3q4/4P3/8/8/4K3 w - - 0 1")
+    static_score = evaluate_position(board)
+    score = quiescence_search(board, -1000000, 1000000, True)
+    assert score > static_score
+    assert score > 0
+
+
+def test_quiescence_unfavorable_trade():
+    """Негативный тест: невыгодный размен ферзя за пешку отсекается."""
+    board = chess.Board("3rk3/8/8/8/3p4/8/8/3QK3 w - - 0 1")
+    static_score = evaluate_position(board)
+    score = quiescence_search(board, -1000000, 1000000, True)
+    assert score == static_score
+
+
+def test_quiescence_no_captures():
+    """Позитивный тест: без взятий возвращается статическая оценка."""
+    board = chess.Board()
+    board.push_san("Nf3")
+    score = quiescence_search(board, -1000000, 1000000, False)
+    assert score == evaluate_position(board)
+
+
+def test_quiescence_forced_check_evasion():
+    """Позитивный тест: при шахе рассматривается обязательный уход Kg1."""
+    board = chess.Board("7R/8/2q5/8/4B3/6K1/8/7k b - - 0 1")
+    static_score = evaluate_position(board)
+    score = quiescence_search(board, -1000000, 1000000, False)
+    assert score > 500
+    assert score > static_score
+
+
+def test_quiescence_restores_board():
+    """Позитивный тест: после поиска доска возвращается в исходное состояние."""
+    board = chess.Board("7R/8/2q5/8/4B3/6K1/8/7k b - - 0 1")
+    original_fen = board.fen()
+    quiescence_search(board, -1000000, 1000000, False)
+    assert board.fen() == original_fen
