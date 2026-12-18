@@ -1,13 +1,14 @@
 import pytest
 import chess
 from evaluate import evaluate_position
-from minimax import minimax_alpha_beta
 from minimax import (
+    minimax_alpha_beta,
+    quiescence_search,
     get_move_notation,
     order_moves,
     evaluate_board_basic,
     get_best_move,
-    choose_move
+    choose_move,
 )
 
 
@@ -98,7 +99,7 @@ def test_engine_handles_en_passant():
     board = chess.Board("rnbqkbnr/ppp1p1pp/8/3pPp2/8/8/PPPP1PPP/RNBQKBNR w KQkq f6 0 3")
     available_moves = order_moves(board)
     en_passant_move = chess.Move.from_uci("e5f6")
-    
+
     assert en_passant_move in available_moves
     assert board.is_en_passant(en_passant_move)
 
@@ -120,3 +121,45 @@ def test_compatibility_choose_move():
     board = chess.Board()
     move = choose_move(board, depth=1)
     assert move in board.legal_moves
+
+
+def test_quiescence_profitable_capture():
+    """Позитивный тест: выгодное взятие ферзя пешкой."""
+    board = chess.Board("4k3/8/8/3q4/4P3/8/8/4K3 w - - 0 1")
+    static_score = evaluate_position(board)
+    score = quiescence_search(board, -1000000, 1000000, True)
+    assert score > static_score
+    assert score > 0
+
+
+def test_quiescence_unfavorable_trade():
+    """Негативный тест: невыгодный размен ферзя за пешку отсекается."""
+    board = chess.Board("3rk3/8/8/8/3p4/8/8/3QK3 w - - 0 1")
+    static_score = evaluate_position(board)
+    score = quiescence_search(board, -1000000, 1000000, True)
+    assert score == static_score
+
+
+def test_quiescence_no_captures():
+    """Позитивный тест: без взятий возвращается статическая оценка."""
+    board = chess.Board()
+    board.push_san("Nf3")
+    score = quiescence_search(board, -1000000, 1000000, False)
+    assert score == evaluate_position(board)
+
+
+def test_quiescence_forced_check_evasion():
+    """Позитивный тест: при шахе рассматривается обязательный уход Kg1."""
+    board = chess.Board("7R/8/2q5/8/4B3/6K1/8/7k b - - 0 1")
+    static_score = evaluate_position(board)
+    score = quiescence_search(board, -1000000, 1000000, False)
+    assert score > 500
+    assert score > static_score
+
+
+def test_quiescence_restores_board():
+    """Позитивный тест: после поиска доска возвращается в исходное состояние."""
+    board = chess.Board("7R/8/2q5/8/4B3/6K1/8/7k b - - 0 1")
+    original_fen = board.fen()
+    quiescence_search(board, -1000000, 1000000, False)
+    assert board.fen() == original_fen

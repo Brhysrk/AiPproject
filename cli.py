@@ -1,6 +1,11 @@
 import argparse
+import os
+import sys
 
 import chess
+import colorama
+
+from game import Resignation, get_captured_pieces, get_game_statistics
 
 
 def parse_depth(value: str) -> int:
@@ -80,15 +85,33 @@ def create_board(fen: str | None = None) -> chess.Board:
 def render_board(board: chess.Board) -> str:
     """Отображает шахматную доску со стороны белых.
 
+    В цветном терминале белые фигуры ярко-белые, а чёрные — голубые.
+    При перенаправлении вывода или заданном NO_COLOR цвета отключены.
+
     Args:
         board: Доска с текущим расположением фигур.
 
     Returns:
         Многострочное изображение доски с координатами и обозначениями.
     """
+    use_color = (
+        sys.stdout.isatty()
+        and os.getenv("TERM") != "dumb"
+        and not os.getenv("NO_COLOR")
+    )
     board_rows = str(board).splitlines()
     lines = []
     for rank, pieces in zip(reversed(chess.RANK_NAMES), board_rows):
+        if use_color:
+            cells = []
+            for symbol in pieces.split():
+                if symbol != ".":
+                    color = colorama.Fore.LIGHTWHITE_EX
+                    if symbol.islower():
+                        color = colorama.Fore.LIGHTCYAN_EX
+                    symbol = color + symbol + colorama.Fore.RESET
+                cells.append(symbol)
+            pieces = " ".join(cells)
         lines.append(f"{rank} {pieces}")
     lines.append("  " + " ".join(chess.FILE_NAMES))
     lines.append("")
@@ -129,13 +152,18 @@ def parse_move_input(text: str) -> chess.Move | str:
     if not parts:
         raise ValueError("Введите ход или команду. Справка: help.")
     command = parts[0].lower()
+    if command == "resign" and len(parts) == 2:
+        return "resign " + parts[1].strip()
     if command == "save":
         if len(parts) == 1:
             raise ValueError("Укажите путь: save партия.pgn")
         return "save " + parts[1].strip()
     if command == "moves" and len(parts) == 2:
         return "moves " + parts[1].strip().lower()
-    if command in ("help", "moves", "history", "undo", "draw", "quit"):
+    if command in (
+        "help", "moves", "history", "undo", "draw", "quit",
+        "captured", "stats", "resign",
+    ):
         if len(parts) > 1:
             raise ValueError(f"Команда {command} не принимает аргументы.")
         return command
@@ -155,7 +183,7 @@ def get_player_move(board: chess.Board) -> chess.Move | str:
         board: Доска с текущей позицией, очередью и номером хода.
 
     Returns:
-        Ход или команда draw, undo либо save с путём для игрового модуля.
+        Ход или команда draw, undo, resign либо save.
 
     Raises:
         ValueError: Если игрок неверно указал ход, команду или клетку.
@@ -176,6 +204,16 @@ def get_player_move(board: chess.Board) -> chess.Move | str:
             from game import get_move_history
 
             print(get_move_history(board) or "В истории нет ходов.")
+        elif action == "captured":
+            pieces = get_captured_pieces(board)
+            sides = [(chess.WHITE, "Белые"), (chess.BLACK, "Чёрные")]
+            for color, name in sides:
+                lost = [p.symbol() for p in pieces if p.color == color]
+                print(f"{name} потеряли: {' '.join(lost) or 'нет потерь'}")
+        elif action == "stats":
+            stats = get_game_statistics(board)
+            print(f"Полуходы: {stats['moves']}, взятия: {stats['captures']}, "
+                  f"шахи: {stats['checks']}, рокировки: {stats['castles']}")
         elif action == "moves":
             print(format_legal_moves(board))
         elif isinstance(action, str) and action.startswith("moves "):
@@ -201,6 +239,9 @@ def format_help() -> str:
         "help — показать справку.\n"
         "moves — все допустимые ходы, moves e2 — ходы с клетки e2.\n"
         "history — история ходов.\n"
+        "captured — потери белых и чёрных.\n"
+        "stats — число полуходов, взятий, шахов и рокировок.\n"
+        "resign — сдаться, resign итог.pgn — сдаться и записать итог.\n"
         "undo — отменить последний ход игрока и ответ компьютера.\n"
         "draw — заявить ничью.\n"
         "save Моя партия.pgn — сохранить партию в указанный файл.\n"
@@ -243,7 +284,7 @@ def format_legal_moves(board: chess.Board, square: str | None = None) -> str:
     return "Допустимых ходов нет."
 
 
-def format_result(outcome: chess.Outcome) -> str:
+def format_result(outcome: chess.Outcome | Resignation) -> str:
     """Формирует сообщение об итоге партии и причине её завершения.
 
     Args:
@@ -272,6 +313,9 @@ def format_result(outcome: chess.Outcome) -> str:
     else:
         result = "Победили чёрные"
 
+    if isinstance(outcome, Resignation):
+        loser = "Чёрные" if outcome.winner == chess.WHITE else "Белые"
+        return f"{result}. {loser} сдались."
     reason = reasons.get(outcome.termination)
     if reason:
         return f"{result}. {reason}."
@@ -285,7 +329,7 @@ def format_last_move(board: chess.Board) -> str:
         board: Доска с текущей позицией и историей ходов.
 
     Returns:
-        Номер хода, цвет игрока и ход в UCI либо сообщение о пустой истории.
+        Номер хода, цвет, ход в UCI или сообщение о пустой истории.
     """
     if not board.move_stack:
         return "В истории нет ходов."
@@ -299,7 +343,9 @@ def format_last_move(board: chess.Board) -> str:
     return f"Последний ход {number} ({color}): {board.peek().uci()}."
 
 
-def show_game_result(board: chess.Board, outcome: chess.Outcome) -> None:
+def show_game_result(
+    board: chess.Board, outcome: chess.Outcome | Resignation
+) -> None:
     """Выводит конечную позицию, последний ход и итог партии.
 
     Args:
@@ -346,15 +392,16 @@ def main(args: list[str] | None = None) -> int:
     """Запускает новую партию или открывает сохранение.
 
     Args:
-        args: Аргументы запуска без имени программы или None для консоли.
+        args: Аргументы без имени программы или None для консоли.
 
     Returns:
         Код выхода 0 при завершении игры или 1 при ошибке запуска.
 
     Raises:
-        SystemExit: При выводе справки, ошибке аргументов или команде quit.
+        SystemExit: При справке, ошибке аргументов или команде quit.
     """
     options = parse_arguments(args)
+    colorama.just_fix_windows_console()
     try:
         from game import load_game, run_game
         from minimax import choose_move
