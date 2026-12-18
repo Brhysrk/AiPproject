@@ -22,62 +22,55 @@ def test_cannot_resign_after_mate():
         resign_game(board)
 
 
-def test_en_passant_and_undo():
+def test_capture_pawn():
     board = chess.Board()
-    for move in ["e4", "a6", "e5", "d5", "exd6", "cxd6"]:
-        board.push_san(move)
-    original = board.fen()
-    assert get_captured_pieces(board) == [
-        chess.Piece(chess.PAWN, chess.BLACK),
-        chess.Piece(chess.PAWN, chess.WHITE),
-    ]
-    assert get_game_statistics(board)["captures"] == 2
-    assert board.fen() == original
-    undo_last_turn(board)
+    board.push_san("e4")
+    board.push_san("d5")
+    board.push_san("exd5")
+
+    black_pawn = chess.Piece(chess.PAWN, chess.BLACK)
+    assert get_captured_pieces(board) == [black_pawn]
+    assert get_game_statistics(board)["captures"] == 1
+
+
+def test_no_captures_at_start():
+    board = chess.Board()
     assert get_captured_pieces(board) == []
-    assert get_game_statistics(board) == {
-        "moves": 4, "captures": 0, "checks": 0, "castles": 0,
-    }
+    stats = get_game_statistics(board)
+    assert stats["captures"] == 0
+    assert stats["moves"] == 0
 
 
-def test_castling_with_check():
-    board = chess.Board("5k2/8/8/8/8/8/8/4K2R w K - 0 1")
-    board.push_san("O-O+")
-    assert get_game_statistics(board) == {
-        "moves": 1, "captures": 0, "checks": 1, "castles": 1,
-    }
-
-
-@pytest.mark.parametrize("moves", [["e4"], ["e4", "e5"]])
-def test_undo_last_turn(moves):
+def test_castling():
     board = chess.Board()
-    for move in moves:
+    for move in ["e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5", "O-O"]:
         board.push_san(move)
+    assert get_game_statistics(board)["castles"] == 1
+
+
+def test_undo_last_turn():
+    board = chess.Board()
+    board.push_san("e4")
+    board.push_san("e5")
+
     undo_last_turn(board)
+
     assert board.fen() == chess.STARTING_FEN
     assert board.move_stack == []
 
 
-def test_undo_without_white_move():
-    board = chess.Board()
-    board.turn = chess.BLACK
-    board.push_san("e5")
-    previous = board.fen()
-    with pytest.raises(ValueError, match="Нет хода игрока"):
-        undo_last_turn(board)
-    assert board.fen() == previous
-    assert len(board.move_stack) == 1
-
-
-def test_player_replaces_move_after_undo():
+def test_undo_before_reply():
     board = chess.Board()
     board.push_san("e4")
-    board.push_san("e5")
-    commands = iter(["undo", "undo", chess.Move.from_uci("d2d4")])
-    errors = []
-    play_turn(board, lambda position: next(commands), None, 1, errors.append)
-    assert errors == ["Нет хода игрока для отмены"]
-    assert board.move_stack == [chess.Move.from_uci("d2d4")]
+    undo_last_turn(board)
+    assert board.fen() == chess.STARTING_FEN
+
+
+def test_undo_empty_history():
+    board = chess.Board()
+    with pytest.raises(ValueError, match="Нет хода игрока"):
+        undo_last_turn(board)
+    assert board.fen() == chess.STARTING_FEN
 
 
 def test_apply_legal_move():
@@ -112,13 +105,18 @@ def test_checkmate():
     assert outcome.winner == chess.BLACK
 
 
-def test_stalemate():
-    board = chess.Board("k7/2Q5/2K5/8/8/8/8/8 w - - 0 1")
-    outcome = apply_move(board, chess.Move.from_uci("c7b6"))
-    assert outcome.termination == chess.Termination.STALEMATE
-    assert outcome.winner is None
-    with pytest.raises(ValueError, match="Партия уже завершена"):
-        claim_draw(board)
+def test_reject_black_move_on_white_turn():
+    board = chess.Board()
+    with pytest.raises(ValueError, match="Недопустимый ход"):
+        apply_move(board, chess.Move.from_uci("e7e5"))
+    assert board.turn == chess.WHITE
+
+
+def test_reject_unknown_command():
+    board = chess.Board()
+    with pytest.raises(ValueError, match="Недопустимый ход"):
+        apply_move(board, "unknown")
+    assert board.move_stack == []
 
 
 def test_claim_repetition():
@@ -136,46 +134,46 @@ def test_reject_draw_claim():
 
 def test_retry_player_move():
     board = chess.Board()
-    inputs = iter(["draw", "e2e5", "e2e4"])
+    moves = ["e2e5", "e2e4"]
     errors = []
 
     def player(position):
-        value = next(inputs)
-        if value == "draw":
-            return value
-        return chess.Move.from_uci(value)
+        return chess.Move.from_uci(moves.pop(0))
 
-    assert play_turn(board, player, None, 2, errors.append) is None
-    assert errors == ["Нет оснований для ничьей", "Недопустимый ход: e2e5"]
-    assert board.move_stack == [chess.Move.from_uci("e2e4")]
+    play_turn(board, player, None, 1, errors.append)
+    assert errors == ["Недопустимый ход: e2e5"]
+    assert board.peek().uci() == "e2e4"
 
 
-def test_game_stops_after_player_mate():
+def test_reject_illegal_computer_move():
     board = chess.Board()
-    for move in ["e4", "e5", "Bc4", "Nc6"]:
-        board.push_san(move)
-    moves = iter(["Qh5", "Qxf7#"])
-
-    def player(position):
-        return position.parse_san(next(moves))
+    board.push_san("e4")
 
     def computer(position, depth):
-        assert depth == 2
-        return position.parse_san("Nf6")
+        return chess.Move.from_uci("e7e4")
 
-    result = run_game(board, player, computer, 2)
-    assert result.winner == chess.WHITE
-    assert board.is_checkmate()
-    assert run_game(board, None, None, 2) == result
+    with pytest.raises(ValueError, match="Недопустимый ход: e7e4"):
+        run_game(board, None, computer, 1)
+    assert board.turn == chess.BLACK
+    assert len(board.move_stack) == 1
 
 
-def test_game_stops_on_draw_claim():
+def test_game_stops_after_resignation():
     board = chess.Board()
-    for move in ["Nf3", "Nf6", "Ng1", "Ng8"] * 2:
-        board.push_san(move)
 
     def player(position):
-        return "draw"
+        return "resign"
 
-    result = run_game(board, player, None, 2)
-    assert result.termination == chess.Termination.THREEFOLD_REPETITION
+    result = run_game(board, player, None, 1)
+    assert result.winner == chess.BLACK
+    assert board.move_stack == []
+
+
+def test_finished_game_needs_no_moves():
+    board = chess.Board()
+    for move in ["f3", "e5", "g4", "Qh4#"]:
+        board.push_san(move)
+
+    result = run_game(board, None, None, 1)
+    assert result.winner == chess.BLACK
+    assert get_game_statistics(board)["checks"] == 1

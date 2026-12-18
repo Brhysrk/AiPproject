@@ -73,19 +73,27 @@ def load_game(path):
             "*", "1-0", "0-1", "1/2-1/2"
         ):
             raise ValueError("Файл не содержит полного сохранения PGN")
+
+        # read_game может заменить "*" в заголовке итогом из ходов.
+        file.seek(0)
+        headers = chess.pgn.read_headers(file)
         file.seek(0)
         game = chess.pgn.read_game(file)
-        if game is None or game.errors:
+        if headers is None or game is None or game.errors:
             raise ValueError("Ожидалась одна корректная партия")
         if chess.pgn.read_game(file) is not None:
             raise ValueError("Ожидалась одна корректная партия")
 
+    result = game.headers["Result"]
+    header_result = headers.get("Result", result)
+    if header_result != result or content.split()[-1] != result:
+        raise ValueError("Результаты в заголовке и записи ходов различаются")
+
     board = game.board()
+    if not board.is_valid():
+        raise ValueError("Недопустимая начальная позиция в сохранении")
     for move in game.mainline_moves():
         board.push(move)
-    result = game.headers["Result"]
-    if result != content.split()[-1]:
-        raise ValueError("Результаты в заголовке и записи ходов различаются")
     return board, result
 
 
@@ -125,7 +133,7 @@ def apply_move(board: chess.Board, move: chess.Move):
     Raises:
         ValueError: Если ход запрещён в текущей позиции.
     """
-    if move not in board.legal_moves:
+    if not isinstance(move, chess.Move) or move not in board.legal_moves:
         raise ValueError(f"Недопустимый ход: {move}")
 
     board.push(move)

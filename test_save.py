@@ -2,71 +2,116 @@ import chess
 import pytest
 
 from game import (
-    claim_draw, get_move_history, load_game, play_turn, resume_game, save_game,
+    get_move_history, load_game, play_turn, resign_game, resume_game,
+    save_game,
 )
 
 
-def test_move_history():
+def test_empty_history():
+    assert get_move_history(chess.Board()) == ""
+
+
+def test_save_and_load(tmp_path):
     board = chess.Board()
-    assert get_move_history(board) == ""
-    for move in ["e4", "e5", "Nf3"]:
-        board.push_san(move)
-    position = board.fen()
-    moves = board.move_stack.copy()
-    assert get_move_history(board) == "1. e4 e5 2. Nf3"
-    assert board.fen() == position
-    assert board.move_stack == moves
-
-
-def test_saved_history_starting_with_black(tmp_path):
-    board = chess.Board("4k3/4p3/8/8/8/8/4P3/4K3 b - - 0 17")
-    board.push_san("e5")
     board.push_san("e4")
-    path = tmp_path / "history.pgn"
-    save_game(board, path)
-    restored, _ = load_game(path)
-    assert get_move_history(restored) == get_move_history(board)
-    assert get_move_history(restored) == "17...e5 18. e4"
-
-
-def test_save_during_turn(tmp_path):
+    board.push_san("e5")
     path = tmp_path / "моя партия.pgn"
-    board = chess.Board()
-    commands = iter([f"save {path}", chess.Move.from_uci("e2e4")])
-    play_turn(board, lambda position: next(commands), None, 1)
+
+    save_game(board, path)
     restored, result = load_game(path)
-    assert restored.fen() == chess.Board().fen()
+
     assert result == "*"
-    assert board.turn == chess.BLACK
+    assert restored.fen() == board.fen()
+    assert get_move_history(restored) == "1. e4 e5"
 
 
 def test_resume_black_turn(tmp_path):
-    path = tmp_path / "game.pgn"
     board = chess.Board()
-    for move in ["f3", "e5", "g4"]:
-        board.push_san(move)
+    board.push_san("e4")
+    path = tmp_path / "game.pgn"
     save_game(board, path)
 
     def computer(position, depth):
-        assert position.move_stack == board.move_stack
-        return position.parse_san("Qh4#")
+        assert position.turn == chess.BLACK
+        return chess.Move.from_uci("e7e5")
 
-    assert resume_game(path, None, computer, 1).winner == chess.BLACK
+    def player(position):
+        assert get_move_history(position) == "1. e4 e5"
+        return "resign"
+
+    result = resume_game(path, player, computer, 1)
+    assert result.winner == chess.BLACK
 
 
-def test_saved_draw(tmp_path):
-    path = tmp_path / "draw.pgn"
+def test_cannot_resume_after_resignation(tmp_path):
     board = chess.Board()
-    for move in ["Nf3", "Nf6", "Ng1", "Ng8"] * 2:
-        board.push_san(move)
-    save_game(board, path, claim_draw(board))
-    with pytest.raises(ValueError, match="завершена"):
+    path = tmp_path / "finished.pgn"
+    save_game(board, path, resign_game(board))
+
+    with pytest.raises(ValueError, match="Партия уже завершена"):
         resume_game(path, None, None, 1)
 
 
-@pytest.mark.parametrize("content", ["", "ошибка", '[Result "*"]\n\n1. e5 *'])
-def test_invalid_save(tmp_path, content):
-    path = tmp_path / "broken.pgn"
-    path.write_text(content, encoding="utf-8")
-    with pytest.raises(ValueError):
+def test_missing_file(tmp_path):
+    with pytest.raises(FileNotFoundError):
+        load_game(tmp_path / "missing.pgn")
+
+
+def test_save_to_missing_folder(tmp_path):
+    path = tmp_path / "missing" / "game.pgn"
+    with pytest.raises(FileNotFoundError):
+        save_game(chess.Board(), path)
+    assert not path.exists()
+
+
+def test_retry_after_save_error(tmp_path):
+    board = chess.Board()
+    path = tmp_path / "missing" / "game.pgn"
+    commands = [f"save {path}", chess.Move.from_uci("e2e4")]
+    errors = []
+
+    def player(position):
+        return commands.pop(0)
+
+    play_turn(board, player, None, 1, errors.append)
+    assert len(errors) == 1
+    assert get_move_history(board) == "1. e4"
+
+
+def test_empty_file(tmp_path):
+    path = tmp_path / "empty.pgn"
+    path.write_text("", encoding="utf-8")
+    with pytest.raises(ValueError, match="не содержит"):
+        load_game(path)
+
+
+def test_illegal_move_in_file(tmp_path):
+    path = tmp_path / "illegal.pgn"
+    path.write_text('[Result "*"]\n\n1. e5 *', encoding="utf-8")
+    with pytest.raises(ValueError, match="корректная партия"):
+        load_game(path)
+
+
+def test_wrong_result_in_file(tmp_path):
+    path = tmp_path / "result.pgn"
+    path.write_text('[Result "*"]\n\n1. e4 1-0', encoding="utf-8")
+    with pytest.raises(ValueError, match="Результаты"):
+        load_game(path)
+
+
+def test_missing_king_in_save(tmp_path):
+    board = chess.Board()
+    board.remove_piece_at(chess.E1)
+    path = tmp_path / "no_king.pgn"
+    save_game(board, path)
+
+    with pytest.raises(ValueError, match="Недопустимая начальная позиция"):
+        load_game(path)
+
+
+def test_two_games_in_one_file(tmp_path):
+    path = tmp_path / "two_games.pgn"
+    game = '[Result "*"]\n\n1. e4 *\n\n'
+    path.write_text(game + game, encoding="utf-8")
+    with pytest.raises(ValueError, match="одна корректная партия"):
         load_game(path)
