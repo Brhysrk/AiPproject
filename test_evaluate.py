@@ -202,7 +202,7 @@ def test_resolve_weights_defaults_to_middlegame():
 
 
 def test_resolve_weights_rejects_incomplete_table():
-    with pytest.raises(ValueError, match="Нет поля|нет поля"):
+    with pytest.raises(ValueError, match="нет поля"):
         resolve_weights({"activity": {}})
 
 
