@@ -142,13 +142,13 @@ def test_pawn_structure_mirror_changes_sign():
 
 
 def test_king_shield_counts_covering_pawns():
-    board = chess.Board("6k1/8/8/8/8/8/5PPP/6K1 w - - 0 1")
+    board = chess.Board("8/8/3PP3/3K4/8/8/8/7k w - - 0 1")
 
-    assert king_shield(board, chess.WHITE) == 3
+    assert king_shield(board, chess.WHITE) == 2
 
 
 def test_king_shield_ignores_pawns_behind_king():
-    board = chess.Board("6k1/8/8/8/8/8/8/5PPK w - - 0 1")
+    board = chess.Board("8/8/8/3K4/3PP3/8/8/7k w - - 0 1")
 
     assert king_shield(board, chess.WHITE) == 0
 
