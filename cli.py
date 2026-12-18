@@ -94,11 +94,8 @@ def render_board(board: chess.Board) -> str:
     Returns:
         Многострочное изображение доски с координатами и обозначениями.
     """
-    use_color = (
-        sys.stdout.isatty()
-        and os.getenv("TERM") != "dumb"
-        and not os.getenv("NO_COLOR")
-    )
+    color_allowed = os.getenv("TERM") != "dumb" and not os.getenv("NO_COLOR")
+    use_color = sys.stdout.isatty() and color_allowed
     board_rows = str(board).splitlines()
     lines = []
     for rank, pieces in zip(reversed(chess.RANK_NAMES), board_rows):

@@ -64,7 +64,9 @@ def order_moves(board):
         list: Отсортированные ходы.
     """
     legal_moves = list(board.legal_moves)
-    scored_moves = [(get_move_priority(board, move), move) for move in legal_moves]
+    scored_moves = [
+        (get_move_priority(board, move), move) for move in legal_moves
+    ]
     scored_moves.sort(key=lambda item: item[0], reverse=True)
     return [move for _, move in scored_moves]
 
@@ -158,7 +160,12 @@ def minimax_alpha_beta(board, depth, alpha, beta, maximizing_player):
 
     Returns:
         int: Оценка позиции.
+
+    Raises:
+        ValueError: Если оставшаяся глубина отрицательна.
     """
+    if depth < 0:
+        raise ValueError("Глубина поиска не может быть отрицательной.")
     if board.is_game_over():
         return evaluate_board_basic(board)
     if depth == 0:
@@ -169,7 +176,9 @@ def minimax_alpha_beta(board, depth, alpha, beta, maximizing_player):
         max_eval = -1000000
         for move in legal_moves:
             board.push(move)
-            current_eval = minimax_alpha_beta(board, depth - 1, alpha, beta, False)
+            current_eval = minimax_alpha_beta(
+                board, depth - 1, alpha, beta, False
+            )
             board.pop()
             max_eval = max(max_eval, current_eval)
             alpha = max(alpha, current_eval)

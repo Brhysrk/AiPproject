@@ -1,3 +1,4 @@
+import re
 from dataclasses import dataclass
 
 import chess
@@ -54,6 +55,63 @@ def save_game(board, path, outcome=None):
         print(game, file=file)
 
 
+def validate_move_text(text: str) -> str:
+    """Проверяет запись ходов на пропущенные парсером ошибки.
+
+    Args:
+        text: Часть PGN после заголовков.
+
+    Returns:
+        Результат в конце записи ходов.
+
+    Raises:
+        ValueError: Если запись повреждена или оборвана.
+    """
+    # Комментарии могут содержать скобки, номера ходов и даже результат.
+    text = re.sub(r"(?m)^%[^\n]*|;[^\n]*|\{[^}]*\}", " ", text)
+    text = re.sub(r"\$\d+", " ", text)
+    tokens = text.replace("(", " ( ").replace(")", " ) ").split()
+    if not tokens or tokens[-1] not in ("*", "1-0", "0-1", "1/2-1/2"):
+        raise ValueError("Файл не содержит полного сохранения PGN")
+
+    result = tokens.pop()
+    variations = 0
+    waiting_for_move = False
+    has_move = False
+    for token in tokens:
+        if token == "(":
+            if not has_move or waiting_for_move:
+                raise ValueError("Ошибка в варианте партии PGN")
+            variations += 1
+            has_move = False
+            continue
+        if token == ")":
+            if not variations or not has_move or waiting_for_move:
+                raise ValueError("Ошибка в варианте партии PGN")
+            variations -= 1
+            continue
+
+        # Номер может быть слит с ходом, например 1.e4 или 1...e5.
+        move = re.sub(r"^\d+\.(?:\.\.)?", "", token)
+        if waiting_for_move and move != token:
+            raise ValueError("После номера хода отсутствует ход")
+        if not move:
+            waiting_for_move = True
+            continue
+        if has_move and token in ("!", "?", "!!", "??", "!?", "?!"):
+            continue
+        move = move.rstrip("!?")
+        castling = re.fullmatch(r"(?:O-O(?:-O)?|0-0(?:-0)?)[+#]?", move)
+        if not castling and not chess.SAN_REGEX.fullmatch(move):
+            raise ValueError(f"Недопустимая запись хода: {token}")
+        has_move = True
+        waiting_for_move = False
+
+    if variations or waiting_for_move:
+        raise ValueError("Запись ходов PGN не завершена")
+    return result
+
+
 def load_game(path):
     """Восстанавливает партию из файла сохранения.
 
@@ -69,24 +127,33 @@ def load_game(path):
     """
     with open(path, encoding="utf-8-sig") as file:
         content = file.read().strip()
-        if not content.startswith("[") or content.split()[-1] not in (
-            "*", "1-0", "0-1", "1/2-1/2"
-        ):
+        if not content.startswith("["):
             raise ValueError("Файл не содержит полного сохранения PGN")
 
-        # read_game может заменить "*" в заголовке итогом из ходов.
-        file.seek(0)
-        headers = chess.pgn.read_headers(file)
         file.seek(0)
         game = chess.pgn.read_game(file)
-        if headers is None or game is None or game.errors:
+        if game is None or game.errors:
             raise ValueError("Ожидалась одна корректная партия")
         if chess.pgn.read_game(file) is not None:
             raise ValueError("Ожидалась одна корректная партия")
 
-    result = game.headers["Result"]
-    header_result = headers.get("Result", result)
-    if header_result != result or content.split()[-1] != result:
+    # read_game может заменить "*" в заголовке итогом из ходов.
+    headers = {}
+    lines = content.splitlines()
+    start = 0
+    while start < len(lines):
+        if not lines[start].strip() or lines[start].startswith(("%", ";")):
+            start += 1
+            continue
+        if not lines[start].startswith("["):
+            break
+        tag = chess.pgn.TAG_REGEX.fullmatch(lines[start])
+        if not tag or tag[1] in headers:
+            raise ValueError("Повреждён заголовок PGN")
+        headers[tag[1]] = tag[2]
+        start += 1
+    result = validate_move_text("\n".join(lines[start:]))
+    if headers.get("Result", result) != result:
         raise ValueError("Результаты в заголовке и записи ходов различаются")
 
     board = game.board()
